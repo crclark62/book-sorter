@@ -11,6 +11,7 @@ const KINDS = {book:'Book', toy:'Toy or game', clothing:'Clothing', baby:'Baby &
 const CONDS = {likenew:'Like new', verygood:'Very good', good:'Good', acceptable:'Acceptable', parts:'For parts / incomplete'};
 const CLEAN = {soap_disinfect:'Washed with soap and water, then disinfected', bleach:'Washed, then soaked in a diluted bleach solution and rinsed',
   laundered:'Machine washed and dried on the hottest safe setting', wiped:'Wiped down with soap and water, then a disinfecting wipe'};
+const USER_REPORT = {scam:'Scam or asked for money unfairly', no_show:"Didn't show up or stopped answering", not_as_described:'Item was not as described', unsafe_item:'Sold something recalled or unsafe', harassment:'Rude or harassing', threat:'Threats or felt unsafe', other:'Something else'};
 const REPORT = {recall:'It may be recalled', unsafe:'It looks unsafe for kids', not_as_described:'Not as described', not_clean:'Not clean', other:'Something else'};
 
 const $ = id => document.getElementById(id);
@@ -25,6 +26,8 @@ const say = (el, text, ok) => { el = typeof el === 'string' ? $(el) : el; if(!el
 const nice = e => {
   const m = (e && (e.message || e.error_description || e.msg)) || String(e);
   if(/parts_say_whats_missing/.test(m)) return "Say what's missing or broken (at least a few words).";
+  if(/recall_check_needed/.test(m)) return 'Check this item for recalls first (see Recall check).';
+  if(/remedied_needs_fix/.test(m)) return 'Describe the recall fix that was done.';
   if(/no_incomplete_baby/.test(m)) return 'Baby gear has to be complete with every part. Broken or incomplete baby gear may not be sold.';
   if(/some_delivery/.test(m)) return 'Pick local pickup, shipping, or both.';
   if(/cleaned_needs_method/.test(m)) return 'Pick how it was cleaned and the date, or leave both blank.';
@@ -35,7 +38,8 @@ const nice = e => {
 };
 
 let me = null;          // {id, email, profile}
-let shutOut = false;    // set when a removed tester tries to sign in
+let shutOut = false;
+let drawSeq = 0;     // the newest page draw; older draws that finish late are ignored    // set when a removed tester tries to sign in
 let scoreCache = {};
 
 // ---------- photos (private bucket, short-lived links) ----------
@@ -116,6 +120,44 @@ function scanTrouble(r, msgId){
   else if(r && r.error === 'nothing') say(msgId, "Couldn't read a code in that photo. Get closer, hold steady, and make sure the lines are sharp and well lit.");
 }
 
+// ---------- CPSC recall search (public saferproducts.gov recall API) ----------
+const RECALL_API = 'https://www.saferproducts.gov/RestWebServices/Recall?format=json&';
+const STOP = new Set('with and the for from used size pieces piece set sets toy toys baby babies kids kid child children infant toddler new like good very great boys girls girl boy pack lot of in on by to a an its it this that'.split(' '));
+const words = t => [...new Set(String(t || '').toLowerCase().replace(/[^a-z0-9' -]/g, ' ').split(/[\s-]+/).map(w => w.replace(/'s$|'/g, '')).filter(w => (w.length >= 4 || /\d/.test(w)) && !STOP.has(w)))];
+async function findRecalls(title, brand){
+  const tw = words(title), b = String(brand || '').trim();
+  const qs = [];
+  if(b){ qs.push('RecallTitle=' + encodeURIComponent(b)); qs.push('ProductName=' + encodeURIComponent(b)); }
+  tw.slice().sort((x, y) => y.length - x.length).slice(0, 3).forEach(w => qs.push('ProductName=' + encodeURIComponent(w) + (b ? '&RecallTitle=' + encodeURIComponent(b) : '')));
+  if(!b) tw.slice().sort((x, y) => y.length - x.length).slice(0, 2).forEach(w => qs.push('RecallTitle=' + encodeURIComponent(w)));
+  const seen = new Map(); let ok = 0;
+  await Promise.all(qs.map(async q => {
+    try{
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+      const r = await fetch(RECALL_API + q, {signal: ctl.signal}); clearTimeout(t);
+      if(!r.ok) return; const list = await r.json(); ok++;
+      list.forEach(x => { if(x && x.RecallNumber && !seen.has(x.RecallNumber)) seen.set(x.RecallNumber, x); });
+    }catch(e){}
+  }));
+  if(!ok) return null;   // couldn't reach CPSC
+  const bl = b.toLowerCase();
+  const scored = [...seen.values()].map(x => {
+    const hay = [x.Title, ...(x.Products || []).map(p => p.Name + ' ' + (p.Model || '')), ...(x.Manufacturers || []).map(m => m.Name)].join(' ').toLowerCase();
+    let sc = 0; tw.forEach(w => { if(hay.includes(w)) sc++; });
+    const brandHit = bl && hay.includes(bl);
+    return {x, sc: sc + (brandHit ? 3 : 0), brandHit, wordHits: sc};
+  }).filter(o => o.brandHit ? o.wordHits >= 1 : (o.wordHits >= 2 || (tw.length === 1 && o.wordHits === 1)))
+    .sort((p, q) => q.sc - p.sc || String(q.x.RecallDate).localeCompare(String(p.x.RecallDate))).slice(0, 6);
+  return scored.map(({x}) => ({
+    number: String(x.RecallNumber).slice(0, 20), title: String(x.Title || '').slice(0, 300), date: String(x.RecallDate || '').slice(0, 10),
+    url: /^https:\/\/www\.cpsc\.gov\//.test(x.URL || '') ? x.URL : 'https://www.cpsc.gov/Recalls',
+    image: ((x.Images || [])[0] || {}).URL || '',
+    remedy: (x.Remedies || []).map(r => r.Name).join(' ').slice(0, 900),
+    options: (x.RemedyOptions || []).map(o => o.Option).filter(Boolean).join(', '),
+    contact: String(x.ConsumerContact || '').slice(0, 600)
+  }));
+}
+
 // ---------- seller scores ----------
 async function scores(ids){
   const need = [...new Set(ids)].filter(i => i && !scoreCache[i]);
@@ -134,7 +176,10 @@ function sellerLine(s, name){
 // ---------- routing ----------
 const routes = [];
 const route = (re, fn) => routes.push([re, fn]);
-async function go(){
+// Pages draw one at a time so a slow earlier page can never paint over a newer one.
+let drawing = Promise.resolve();
+function go(){ drawing = drawing.then(goNow, goNow); return drawing; }
+async function goNow(){
   const h = location.hash.replace(/^#/, '') || '/';
   if(!me && !/^\/(join|login|terms)/.test(h)){ location.hash = '#/login'; return; }
   scoreCache = {};
@@ -143,8 +188,9 @@ async function go(){
     const m = h.match(re);
     if(m){
       document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', h === '/' ? a.dataset.nav === 'browse' : h.startsWith('/' + a.dataset.nav)));
-      try { await fn(...m.slice(1)); } catch(e){ V().innerHTML = `<div class="msg on bad">${esc(nice(e))}</div>`; }
-      V().focus({preventScroll:true}); return;
+      const mine = ++drawSeq;
+      try { await fn(...m.slice(1)); } catch(e){ if(mine === drawSeq) V().innerHTML = `<div class="msg on bad">${esc(nice(e))}</div>`; else console.warn('stale page draw', e); }
+      if(mine === drawSeq) V().focus({preventScroll:true}); return;
     }
   }
   location.hash = '#/';
@@ -224,15 +270,16 @@ route(/^\/$/, async () => {
   const run = async () => {
     const f = {text: $('fText').value.trim(), kind: $('fKind').value, town: $('fTown').value.trim(), how: $('fHow').value};
     sessionStorage.setItem('chd-filters', JSON.stringify(f));
-    let qb = sb.from('listings').select('id,title,brand,size,kind,cond,price,town,photos,pickup,ships,clean_method,status,seller_id,seller:profiles!listings_seller_id_fkey(name)')
+    let qb = sb.from('listings').select('id,title,brand,size,kind,cond,price,town,photos,pickup,ships,clean_method,status,recall_status,seller_id,seller:profiles!listings_seller_id_fkey(name)')
       .in('status', ['active','pending']).order('created_at', {ascending:false}).limit(120);
     if(f.kind) qb = qb.eq('kind', f.kind);
     if(f.how) qb = qb.eq(f.how, true);
     if(f.town) qb = qb.ilike('town', '%' + f.town.replace(/[%_,()]/g,'') + '%');
     if(f.text){ const w = f.text.replace(/[%_,()]/g,' ').trim(); const code = /^[0-9X]{8,14}$/i.test(w) ? cleanCode(w) : '';
       if(w) qb = qb.or(`title.ilike.%${w}%,brand.ilike.%${w}%,size.ilike.%${w}%,details.ilike.%${w}%` + (code ? `,barcode.eq.${code}` : '')); }
-    const {data, error} = await qb;
+    let {data, error} = await qb;
     if(error) throw error;
+    data = data.filter(d => !me.blocked.has(d.seller_id));
     await scores(data.map(d => d.seller_id));
     const urls = await photoUrls(data.map(d => d.photos[0]).filter(Boolean));
     let i = 0;
@@ -243,7 +290,7 @@ route(/^\/$/, async () => {
         <div class="ph">${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : 'No photo'}</div>
         <div class="bd"><span class="price">${money(d.price)}</span><span class="t">${esc(d.title)}</span>
         <span class="sub">${[d.brand, d.size && 'Size ' + d.size].filter(Boolean).map(esc).join(' · ')}</span>
-        <span><span class="tag ${d.kind === 'parts' ? 'parts' : ''}">${esc(KINDS[d.kind])}</span>${d.clean_method ? '<span class="tag clean">Cleaned</span>' : ''}${d.status === 'pending' ? '<span class="tag">Sale pending</span>' : ''}</span>
+        <span><span class="tag ${d.kind === 'parts' ? 'parts' : ''}">${esc(KINDS[d.kind])}</span>${d.clean_method ? '<span class="tag clean">Cleaned</span>' : ''}${d.recall_status === 'remedied' ? '<span class="tag parts">Recall fixed</span>' : ''}${d.status === 'pending' ? '<span class="tag">Sale pending</span>' : ''}</span>
         <span class="sub">${esc(d.town)}${d.pickup ? ' · Pickup' : ''}${d.ships ? ' · Ships' : ''}</span>
         <span class="sub">${esc(d.seller?.name || '')}${s?.clean_honest_badge ? ' <span class="badge">Clean &amp; Honest</span>' : ''}</span></div></a>`;
     }).join('');
@@ -282,13 +329,16 @@ route(/^\/item\/([0-9a-f-]{36})$/, async id => {
       <h2 style="margin-bottom:4px">${esc(it.title)}</h2>
       <div class="price">${money(it.price)}</div>
       <p><span class="tag ${it.kind==='parts'?'parts':''}">${esc(KINDS[it.kind])}</span> <span class="status ${esc(it.status)}">${it.status === 'active' ? '' : it.status === 'pending' ? 'Sale pending' : it.status === 'sold' ? 'Sold' : 'Removed'}</span></p>
+      ${it.recall_status === 'remedied' ? `<div class="note warn"><b>⚠ This item was recalled. The seller says the recall fix was done.</b>
+        <br>Recall: <a href="${esc(it.recall_url)}" target="_blank" rel="noopener">${esc(it.recall_title || '#' + it.recall_number)}</a>
+        <br><b>Fix done:</b> ${esc(it.recall_fix)}</div>` : ''}
       ${it.kind === 'parts' ? `<div class="note warn"><b>For parts or incomplete.</b> Missing or not working: ${esc(it.missing)}</div>` : ''}
       <dl class="facts">
         ${it.brand ? `<dt>Brand</dt><dd>${esc(it.brand)}</dd>` : ''}${it.size ? `<dt>Size</dt><dd>${esc(it.size)}</dd>` : ''}
         <dt>Condition</dt><dd>${esc(CONDS[it.cond])}</dd>
         ${it.kind !== 'clothing' && it.kind !== 'parts' ? `<dt>All parts</dt><dd>${it.complete ? 'Yes, complete' : 'Not stated'}</dd>` : ''}
         <dt>Cleaned</dt><dd>${it.clean_method ? esc(CLEAN[it.clean_method]) + ', ' + esc(day(it.cleaned_on)) : 'Not stated'}</dd>
-        ${it.kind === 'toy' || it.kind === 'baby' || it.kind === 'parts' ? `<dt>Recalls</dt><dd>${it.recall_checked ? 'Seller checked CPSC recalls' : 'Not checked'} · <a href="https://www.cpsc.gov/Recalls?search_combined_fields=${encodeURIComponent([it.brand, it.title].filter(Boolean).join(' '))}" target="_blank" rel="noopener">Check yourself</a></dd>` : ''}
+        <dt>Recalls</dt><dd>${it.recall_status === 'remedied' ? 'Recalled, fix done (see above)' : it.recall_status === 'clear' ? 'Checked against the CPSC recall list' + (it.recall_checked_at ? ' on ' + esc(day(it.recall_checked_at)) : '') + ', no match' : 'Not checked'} · <a href="https://www.cpsc.gov/Recalls?search_combined_fields=${encodeURIComponent([it.brand, it.title].filter(Boolean).join(' '))}" target="_blank" rel="noopener">Check yourself</a></dd>
         <dt>Getting it</dt><dd>${[it.pickup && 'Local pickup in ' + (it.town || 'seller\'s town'), it.ships && 'Ships' + (it.ship_price != null ? ' for ' + money(it.ship_price) : '')].filter(Boolean).map(esc).join(' · ')}</dd>
         ${it.barcode ? `<dt>Barcode</dt><dd>${esc(it.barcode)}</dd>` : ''}
         <dt>Listed</dt><dd>${esc(day(it.created_at))}</dd>
@@ -310,7 +360,8 @@ route(/^\/item\/([0-9a-f-]{36})$/, async id => {
       <div class="box"><h3 style="margin-top:0">Sold it?</h3>
       ${askers.length ? `<label for="buyer">Who bought it?</label><select id="buyer" class="field">${askers.map(([i,n]) => `<option value="${esc(i)}">${esc(n)}</option>`).join('')}</select>
         <p><button id="sold">Mark sold to them</button></p><p class="sub">They'll be asked to rate how clean and honest it was.</p>` : '<p class="sub">When someone messages you about this item, you can mark it sold to them here.</p>'}
-      <div class="msg" id="actMsg" role="status"></div></div>`;
+      <div class="msg" id="actMsg" role="status"></div></div>
+      ${it.recall_status === 'remedied' ? '<p class="sub">Buyers must tick that they read the recall notice and your fix note before they can message you.</p>' : ''}`;
     if($('qrLabel')) $('qrLabel').onclick = () => {
       const link = SITE_LINK + '#/item/' + id;
       const w = open('', '_blank');
@@ -331,15 +382,31 @@ route(/^\/item\/([0-9a-f-]{36})$/, async id => {
   } else if(it.status === 'sold' && it.buyer_id === me.id){
     act.innerHTML = `<div class="note">You bought this. <a href="#/mine">Rate the seller</a> if you haven't yet.</div>`;
   } else {
+    const {data: a} = await sb.from('recall_acks').select('listing_id').eq('listing_id', id).eq('user_id', me.id).maybeSingle();
+    let acked = !!a;
+    const cpscLink = 'https://www.cpsc.gov/Recalls?search_combined_fields=' + encodeURIComponent([it.brand, it.title].filter(Boolean).join(' '));
     act.innerHTML = `
-      <div class="box"><h3 style="margin-top:0">Ask ${esc(it.seller?.name || 'the seller')}</h3>
+      <div class="box" id="ackBox"><h3 style="margin-top:0">Before you contact the seller</h3>
+        <label class="chk" style="margin:0"><input type="checkbox" id="ack" ${acked?'checked disabled':''}><span>${it.recall_status === 'remedied'
+          ? `I've read the <a href="${esc(it.recall_url)}" target="_blank" rel="noopener">recall notice</a> and understand this item was recalled and the seller says this fix was done: “${esc(it.recall_fix)}”. I'll check the fix myself before buying.`
+          : `Clean Hands-Down searched the CPSC recall list for this item's name and brand and found no match. Automatic checks can miss a recall (for example, if the name or model is different), so I accept this result or I'll <a href="${esc(cpscLink)}" target="_blank" rel="noopener">search CPSC recalls myself</a> before buying.`}
+          I'll also follow the <a href="safety.html" target="_blank">buying &amp; selling rules</a>.</span></label></div>
+      <div class="box ${acked ? '' : 'hide'}" id="askBox"><h3 style="margin-top:0">Ask ${esc(it.seller?.name || 'the seller')}</h3>
       <label for="ask" class="sub" style="font-weight:400">Ask a question or set up pickup. Don't share card or bank numbers here.</label>
       <textarea id="ask" class="field" maxlength="1000">Hi! Is this still available?</textarea>
       <p><button id="send">Send message</button></p><div class="msg" id="askMsg" role="status"></div></div>
+      <p class="sub"><button type="button" class="ghost small" id="rptSeller">Report this seller</button> · <a href="safety.html" target="_blank">Buying &amp; selling safely</a></p>
       <details><summary>Report a problem with this item</summary>
         <select id="repWhy" class="field" style="margin-top:8px">${Object.entries(REPORT).map(([k,v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
         <textarea id="repNote" class="field" style="margin-top:8px" maxlength="500" placeholder="What did you notice?"></textarea>
         <p><button class="bad small" id="rep">Send report</button></p><div class="msg" id="repMsg" role="status"></div></details>`;
+    if($('ack') && !acked) $('ack').onchange = async e => {
+      if(!e.target.checked) return;
+      const {error} = await sb.from('recall_acks').insert({listing_id: id, user_id: me.id, recall_number: it.recall_number});
+      if(error){ e.target.checked = false; return alert(nice(error)); }
+      e.target.disabled = true; $('askBox').classList.remove('hide');
+    };
+    if($('rptSeller')) $('rptSeller').onclick = () => reportPerson(it.seller_id, it.seller?.name, id);
     $('send').onclick = async () => {
       const body = $('ask').value.trim(); if(!body) return;
       const {error} = await sb.from('messages').insert({listing_id: id, from_id: me.id, to_id: it.seller_id, body});
@@ -384,7 +451,12 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     <h3>Cleaning</h3>
     <div class="row"><div><label for="sClean">How was it cleaned?</label><select id="sClean" class="field"><option value="">Not cleaned yet</option>${Object.entries(CLEAN).map(([k,v]) => `<option value="${k}" ${it.clean_method===k?'selected':''}>${esc(v)}</option>`).join('')}</select></div>
       <div><label for="sCleanOn">When</label><input id="sCleanOn" class="field" type="date" max="${today()}" value="${esc(it.cleaned_on||'')}"></div></div>
-    <div id="recallBox"><label class="chk"><input type="checkbox" id="sRecall" ${it.recall_checked?'checked':''}><span>I checked it is not recalled. <a id="recallLink" target="_blank" rel="noopener" href="https://www.cpsc.gov/Recalls">Check CPSC recalls</a></span></label></div>
+    <h3>Recall check</h3>
+    <div class="box" id="recallBox" style="margin-top:4px">
+      <p style="margin-top:0" class="sub">It's against the law to sell a recalled item unless the recall's fix was done. We search the U.S. CPSC recall list for you using the name and brand.</p>
+      <div id="recallOut"></div>
+      <p style="margin-bottom:0"><button type="button" class="ghost small" id="recallRun">Check for recalls now</button> <a id="recallLink" target="_blank" rel="noopener" href="https://www.cpsc.gov/Recalls">Search CPSC yourself</a></p>
+    </div>
     <h3>Getting it to the buyer</h3>
     <label class="chk"><input type="checkbox" id="sPick" ${it.pickup?'checked':''}><span>Local pickup (meet somewhere public)</span></label>
     <div class="row"><label for="sTown" style="flex:2 1 200px">Pickup town<input id="sTown" class="field" maxlength="60" value="${esc(it.town||'')}"></label></div>
@@ -398,6 +470,54 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     <p class="row"><button type="submit" id="sSave">${id ? 'Save changes' : 'List it'}</button>${id ? `<a class="btn ghost" href="#/item/${esc(id)}">Cancel</a>` : ''}</p>
   </form>`;
   let kind = it.kind;
+  // recall check state: which name/brand it was run for, what was found, and what the seller said
+  const sigNow = () => ($('sTitle').value.trim() + '|' + $('sBrand').value.trim()).toLowerCase();
+  let rc = {sig: it.recall_status && it.recall_status !== 'unchecked' ? ((it.title || '') + '|' + (it.brand || '')).toLowerCase() : null,
+            matches: it.recall_status === 'remedied' ? [{number: it.recall_number, title: it.recall_title, url: it.recall_url, date: '', image: '', remedy: '', options: '', contact: ''}] : [],
+            choice: it.recall_status === 'clear' ? 'none' : it.recall_status === 'remedied' ? 'fixed' : '', pick: 0, fix: it.recall_fix || '', failed: false, manual: false, busy: false};
+  const drawRecall = () => {
+    const o = $('recallOut'); if(!o) return;
+    if(rc.busy){ o.innerHTML = '<p class="sub">Searching the CPSC recall list…</p>'; return; }
+    if(rc.sig === null || rc.sig !== sigNow()){
+      o.innerHTML = '<p class="sub">Not checked yet. It runs by itself when you tap List it, or tap Check for recalls now.</p>'; return;
+    }
+    if(rc.failed){
+      o.innerHTML = `<div class="note warn">Couldn't reach the CPSC recall list. Tap Check for recalls now to try again, or search CPSC yourself.</div>
+        <label class="chk"><input type="checkbox" id="rcManual" ${rc.manual?'checked':''}><span>I searched cpsc.gov/Recalls myself for this item's name and brand, and it is not recalled.</span></label>`;
+      $('rcManual').onchange = e => { rc.manual = e.target.checked; rc.choice = rc.manual ? 'none' : ''; };
+      return;
+    }
+    if(!rc.matches.length){ o.innerHTML = `<div class="note">✓ No matching recalls found for “${esc($('sTitle').value.trim())}”${$('sBrand').value.trim() ? ' by ' + esc($('sBrand').value.trim()) : ''}.</div>`; rc.choice = 'none'; return; }
+    const m = rc.matches[rc.pick] || rc.matches[0];
+    o.innerHTML = `<div class="note warn"><b>${rc.matches.length === 1 ? 'A recall' : rc.matches.length + ' recalls'} might match this item.</b> Compare the pictures, model and dates with your item.</div>
+      <ul class="list">${rc.matches.map((x,i) => `<li style="align-items:flex-start">${x.image ? `<img src="${esc(x.image)}" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:2px solid var(--line)">` : ''}
+        <div class="grow"><b>${esc(x.title)}</b><div class="sub">${x.date ? 'Recalled ' + esc(day(x.date)) + ' · ' : ''}#${esc(x.number)} · <a href="${esc(x.url)}" target="_blank" rel="noopener">Read the recall notice</a></div></div></li>`).join('')}</ul>
+      <label class="chk"><input type="radio" name="rcChoice" value="none" ${rc.choice==='none'?'checked':''}><span><b>None of these is my item.</b> (Different brand, model or dates.)</span></label>
+      <label class="chk"><input type="radio" name="rcChoice" value="fixed" ${rc.choice==='fixed'?'checked':''}><span><b>My item is recalled, and the recall fix was done.</b> It will be listed as recalled with the fix described.</span></label>
+      <label class="chk"><input type="radio" name="rcChoice" value="unfixed" ${rc.choice==='unfixed'?'checked':''}><span><b>My item is recalled and hasn't been fixed.</b></span></label>
+      <div id="rcFixed" class="${rc.choice==='fixed'?'':'hide'}">
+        ${rc.matches.length > 1 ? `<label for="rcPick">Which recall?</label><select id="rcPick" class="field">${rc.matches.map((x,i) => `<option value="${i}" ${i===rc.pick?'selected':''}>#${esc(x.number)}: ${esc(x.title.slice(0,90))}</option>`).join('')}</select>` : ''}
+        <label for="rcFix">What fix was done, and when?</label>
+        <textarea id="rcFix" class="field" maxlength="600" placeholder="Like: Installed the free repair kit from the company on Dec 1, 2026, following the recall instructions">${esc(rc.fix)}</textarea>
+        <p class="sub">Buyers will see the recall notice and this note, and must confirm they read it before contacting you.</p></div>
+      <div id="rcUnfixed" class="${rc.choice==='unfixed'?'':'hide'} note warn"><b>This item can't be listed until it's fixed.</b> Selling or giving away an unfixed recalled item is against federal law.
+        <br><b>How to resolve it:</b> stop using it, then follow the recall's instructions to get the free fix${m.options ? ' (' + esc(m.options.toLowerCase()) + ')' : ''} from the company.
+        ${m.remedy ? `<br><i>${esc(m.remedy)}</i>` : ''}${m.contact ? `<br><b>Contact:</b> ${esc(m.contact)}` : ''}
+        <br><a href="${esc(m.url)}" target="_blank" rel="noopener">Open the recall notice</a>. Once it's repaired, come back and choose “the recall fix was done”. If the fix is a refund or replacement, the company takes the item back, so don't list it.</div>`;
+    o.querySelectorAll('input[name=rcChoice]').forEach(r => r.onchange = () => { rc.choice = r.value; drawRecall(); });
+    if($('rcPick')) $('rcPick').onchange = e => { rc.pick = +e.target.value; drawRecall(); };
+    if($('rcFix')) $('rcFix').oninput = e => { rc.fix = e.target.value; };
+  };
+  const runRecall = async () => {
+    const title = $('sTitle').value.trim();
+    if(title.length < 2){ say('sMsg', 'Type the name first, so we can check it for recalls.'); return false; }
+    rc.busy = true; drawRecall();
+    const found = await findRecalls(title, $('sBrand').value.trim());
+    rc.busy = false; rc.sig = sigNow(); rc.pick = 0; rc.fix = rc.fix || '';
+    if(found === null){ rc.failed = true; rc.matches = []; rc.choice = rc.manual ? 'none' : ''; }
+    else { rc.failed = false; rc.matches = found; rc.choice = found.length ? '' : 'none'; }
+    drawRecall(); return true;
+  };
   const sync = () => {
     document.querySelectorAll('#kinds button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === kind)));
     $('partsNote').classList.toggle('hide', kind !== 'parts');
@@ -406,15 +526,16 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     $('compBox').classList.toggle('hide', kind === 'parts' || kind === 'clothing');
     $('sCond').disabled = kind === 'parts';
     $('sizeBox').classList.toggle('hide', !['clothing','baby','other'].includes(kind));
-    $('recallBox').classList.toggle('hide', !['toy','baby','parts','home'].includes(kind));
     $('shipBox').classList.toggle('hide', !$('sShip').checked);
     $('recallLink').href = 'https://www.cpsc.gov/Recalls?search_combined_fields=' + encodeURIComponent([$('sBrand').value, $('sTitle').value].filter(Boolean).join(' '));
   };
   document.querySelectorAll('#kinds button').forEach(b => b.onclick = () => { kind = b.dataset.k; sync(); });
   ['sShip','sBrand','sTitle'].forEach(i => $(i).addEventListener('input', sync));
+  ['sBrand','sTitle'].forEach(i => $(i).addEventListener('input', drawRecall));
+  $('recallRun').onclick = runRecall;
   $('sShip').onchange = sync;
   $('sClean').onchange = () => { if($('sClean').value && !$('sCleanOn').value) $('sCleanOn').value = today(); if(!$('sClean').value) $('sCleanOn').value = ''; };
-  sync();
+  sync(); drawRecall();
   if($('sScan')) $('sScan').onclick = async () => {
     $('scanMsg').className = 'msg';
     const r = await scanCode("Point at the item's barcode (on books it's on the back)");
@@ -427,7 +548,7 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     if(info.kind === 'book'){ kind = 'book'; sync(); }
     if(info.title && !$('sTitle').value.trim()) $('sTitle').value = info.title.slice(0, 120);
     if(info.brand && !$('sBrand').value.trim()) $('sBrand').value = info.brand.slice(0, 60);
-    sync();
+    sync(); if($('sTitle').value.trim()) runRecall();
     if(info.food) say('scanMsg', "That barcode is a food product. Food can't be sold on Clean Hands-Down.");
     else say('scanMsg', info.title ? 'Found it. Check the name, then add photos and a price.' : "Saved the barcode, but couldn't find a name for it. Type the name below.", true);
   };
@@ -460,11 +581,23 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     if(shipPrice != null && !(shipPrice >= 0)) return say('sMsg', 'Type a shipping price, like 6.50, or leave it blank.');
     if(kind === 'baby' && !$('sComp').checked) return say('sMsg', 'Baby gear has to be complete with every part. Broken or incomplete baby gear may not be sold.');
     if(!!$('sClean').value !== !!$('sCleanOn').value) return say('sMsg', 'Pick how it was cleaned and the date, or leave both blank.');
+    if(rc.sig !== sigNow()){
+      const went = await runRecall(); if(!went) return;
+      if(rc.matches.length || rc.failed){ $('recallBox').scrollIntoView({behavior:'smooth', block:'center'}); return say('sMsg', rc.failed ? "Couldn't reach the recall list. See the Recall check box." : 'Possible recalls found. Look at them in the Recall check box and choose one answer, then tap List it again.'); }
+    }
+    if(!rc.choice){ $('recallBox').scrollIntoView({behavior:'smooth', block:'center'}); return say('sMsg', rc.failed ? 'Search cpsc.gov yourself and tick the box in Recall check, or try the check again.' : 'Choose an answer in the Recall check box.'); }
+    if(rc.choice === 'unfixed'){ $('recallBox').scrollIntoView({behavior:'smooth', block:'center'}); return say('sMsg', "A recalled item can't be listed until the recall fix is done. See Recall check for how to get it fixed."); }
+    const rm = rc.matches[rc.pick] || {};
+    if(rc.choice === 'fixed' && rc.fix.trim().length < 10) return say('sMsg', 'Describe the recall fix that was done (at least a few words).');
     const row = {kind, title: $('sTitle').value.trim(), brand: $('sBrand').value.trim(), size: $('sSize').value.trim(),
       barcode: $('sCode').value.replace(/[^0-9X]/gi,'').toUpperCase().slice(0,14), cond: kind === 'parts' ? 'parts' : $('sCond').value,
       price: Math.round(price*100)/100, details: $('sDetails').value.trim(), missing: kind === 'parts' ? $('sMiss').value.trim() : '',
       complete: kind === 'parts' ? false : $('sComp').checked, clean_method: $('sClean').value, cleaned_on: $('sCleanOn').value || null,
-      recall_checked: $('sRecall').checked, pickup: $('sPick').checked, ships: $('sShip').checked, ship_price: shipPrice,
+      recall_checked: true,
+      recall_status: rc.choice === 'fixed' ? 'remedied' : 'clear',
+      recall_number: rc.choice === 'fixed' ? rm.number : '', recall_title: rc.choice === 'fixed' ? rm.title : '',
+      recall_url: rc.choice === 'fixed' ? rm.url : '', recall_fix: rc.choice === 'fixed' ? rc.fix.trim() : '',
+      pickup: $('sPick').checked, ships: $('sShip').checked, ship_price: shipPrice,
       town: $('sTown').value.trim(), photos};
     if(row.cond === 'parts' && kind !== 'parts') row.cond = 'acceptable';
     $('sSave').disabled = true;
@@ -507,8 +640,11 @@ route(/^\/inbox\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/, async (lid, other) => {
     <div class="thread">${data.map(m => `<div class="bubble ${m.from_id === me.id ? 'me' : ''}">${esc(m.body)}<span class="when">${esc(when(m.created_at))}</span></div>`).join('')}</div>
     ${l && l.status !== 'sold' && l.status !== 'removed' ? `<label for="reply">Reply</label><textarea id="reply" class="field" maxlength="1000"></textarea>
     <p><button id="rsend">Send</button></p>
-    <p class="sub">Meet somewhere public for pickup. Many police stations have a safe exchange spot. Never send card or bank numbers in messages.</p>` : '<p class="muted">This conversation is closed because the item is no longer for sale.</p>'}
+    <div class="note"><b>Stay safe:</b> meet in public (many police stations have a safe exchange spot), look the item over before you pay, and for shipped items pay with a method that has buyer protection (like PayPal Goods &amp; Services). Never send gift cards, codes, or card or bank numbers. <a href="safety.html" target="_blank">All the rules</a></div>` : '<p class="muted">This conversation is closed because the item is no longer for sale.</p>'}
+    <p class="sub"><button type="button" class="ghost small" id="tReport">Report ${esc(p?.name || 'this person')}</button> <button type="button" class="ghost small" id="tBlock">${me.blocked.has(other) ? 'Unblock' : 'Block'} ${esc(p?.name || 'this person')}</button></p>
     <div class="msg" id="rMsg" role="status"></div>`;
+  $('tReport').onclick = () => reportPerson(other, p?.name, lid);
+  $('tBlock').onclick = () => toggleBlock(other, p?.name);
   const unread = data.filter(m => m.to_id === me.id && !m.read_at).map(m => m.id);
   if(unread.length){ await sb.from('messages').update({read_at: new Date().toISOString()}).in('id', unread); countUnread(); }
   if($('rsend')) $('rsend').onclick = async () => {
@@ -520,6 +656,42 @@ route(/^\/inbox\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/, async (lid, other) => {
 async function countUnread(){
   const {count} = await sb.from('messages').select('id', {count:'exact', head:true}).eq('to_id', me.id).is('read_at', null);
   $('unread').textContent = count || ''; $('unread').classList.toggle('hide', !count);
+}
+
+// ---------- report a person, block a person ----------
+function reportPerson(uid, name, listingId){
+  let d = $('repDlg');
+  if(!d){ d = document.createElement('dialog'); d.id = 'repDlg'; document.body.appendChild(d); }
+  d.innerHTML = `<h2>Report ${esc(name || 'this person')}</h2>
+    <p class="sub" style="margin-top:0">Only Craig (the beta admin) sees this. ${esc(name || 'They')} won't be told who reported them.</p>
+    <label for="urWhy">What happened?</label><select id="urWhy" class="field">${Object.entries(USER_REPORT).map(([k,v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
+    <label for="urNote">Details (dates, what was said, amounts)</label><textarea id="urNote" class="field" maxlength="1000"></textarea>
+    <div class="note warn" id="urDanger" style="display:none"><b>If you're in danger, call 911.</b> For a crime like fraud, theft or threats, also report it to your local police. For online scams you can report to the FBI at <a href="https://www.ic3.gov" target="_blank" rel="noopener">ic3.gov</a> and the FTC at <a href="https://reportfraud.ftc.gov" target="_blank" rel="noopener">reportfraud.ftc.gov</a>. Keep screenshots of your messages and any payment receipts.</div>
+    <label class="chk"><input type="checkbox" id="urBlock" checked><span>Also block ${esc(name || 'them')} so they can't message me</span></label>
+    <div class="msg" id="urMsg" role="status"></div>
+    <div class="row" style="margin-top:10px"><button id="urSend" class="bad" type="button">Send report</button><button id="urClose" class="ghost" type="button">Close</button></div>`;
+  const danger = () => { $('urDanger').style.display = ['scam','threat','harassment'].includes($('urWhy').value) ? 'block' : 'none'; };
+  $('urWhy').onchange = danger; danger();
+  $('urClose').onclick = () => d.close();
+  $('urSend').onclick = async () => {
+    const {error} = await sb.from('user_reports').insert({reporter_id: me.id, reported_id: uid, listing_id: listingId || null, reason: $('urWhy').value, note: $('urNote').value.trim()});
+    if(error) return say('urMsg', nice(error));
+    if($('urBlock').checked && !me.blocked.has(uid)){ await sb.from('blocks').insert({blocker_id: me.id, blocked_id: uid}); me.blocked.add(uid); }
+    say('urMsg', 'Thanks. Craig will review it.' + ($('urBlock').checked ? ' ' + (name || 'They') + ' is blocked.' : ''), true);
+    $('urSend').disabled = true; setTimeout(() => { d.close(); go(); }, 1500);
+  };
+  d.showModal();
+}
+async function toggleBlock(uid, name){
+  if(me.blocked.has(uid)){
+    await sb.from('blocks').delete().eq('blocker_id', me.id).eq('blocked_id', uid); me.blocked.delete(uid);
+  } else {
+    if(!confirm('Block ' + (name || 'this person') + '? They won\'t be able to message you, and you won\'t see their listings.')) return;
+    const {error} = await sb.from('blocks').insert({blocker_id: me.id, blocked_id: uid});
+    if(error) return alert(nice(error));
+    me.blocked.add(uid);
+  }
+  go();
 }
 
 // ---------- my stuff: listings, purchases to rate ----------
@@ -570,8 +742,10 @@ route(/^\/seller\/([0-9a-f-]{36})$/, async sid => {
     sb.from('listings').select('id,title,price').eq('seller_id', sid).in('status', ['active','pending']).order('created_at', {ascending:false}).limit(40)]);
   V().innerHTML = `<h2>${esc(s.name)} ${s.clean_honest_badge ? '<span class="badge">Clean &amp; Honest</span>' : ''}</h2>
     <p class="sub">${esc(s.town)} · ${s.sales} sold${s.ratings ? ` · ★ ${f1(s.clean_avg)} clean, ${f1(s.honest_avg)} as described, from ${s.ratings} rating${s.ratings>1?'s':''}` : ' · no ratings yet'}</p>
+    ${sid !== me.id ? `<p><button type="button" class="ghost small" id="sReport">Report ${esc(s.name)}</button> <button type="button" class="ghost small" id="sBlock">${me.blocked.has(sid) ? 'Unblock' : 'Block'} ${esc(s.name)}</button></p>` : ''}
     <h3>Ratings</h3>${rv?.length ? `<ul class="list">${rv.map(r => `<li><div class="grow">Clean ${'★'.repeat(r.clean)}${'☆'.repeat(5-r.clean)} · As described ${'★'.repeat(r.honest)}${'☆'.repeat(5-r.honest)}<div class="sub">${esc(day(r.created_at))}</div>${r.comment ? `<div>${esc(r.comment)}</div>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">No ratings yet.</p>'}
     <h3>For sale now</h3>${ls?.length ? `<ul class="list">${ls.map(l => `<li><a href="#/item/${esc(l.id)}">${esc(l.title)}</a> <span class="sub">${money(l.price)}</span></li>`).join('')}</ul>` : '<p class="muted">Nothing listed right now.</p>'}`;
+  if($('sReport')){ $('sReport').onclick = () => reportPerson(sid, s.name); $('sBlock').onclick = () => toggleBlock(sid, s.name); }
 });
 
 // ---------- ideas (beta suggestions) ----------
@@ -621,7 +795,16 @@ route(/^\/me$/, async () => {
       <label for="pPw">New password (8 or more characters)</label><input id="pPw" class="field" type="password" autocomplete="new-password" minlength="8">
       <div class="msg" id="pwMsg" role="status"></div><p><button type="submit" class="ghost">Change password</button></p></form>
     <p class="sub">Signed in as ${esc(me.email)}</p>
-    <p><button class="ghost" id="out">Sign out</button> <a href="terms.html" target="_blank">Beta rules</a></p>`;
+    <div class="box" id="blockBox"></div>
+    <p><button class="ghost" id="out">Sign out</button> <a href="terms.html" target="_blank">Beta rules</a> · <a href="safety.html" target="_blank">Buying &amp; selling safely</a></p>`;
+  (async () => {
+    const ids = [...me.blocked];
+    const {data: ppl} = ids.length ? await sb.from('profiles').select('id,name').in('id', ids) : {data: []};
+    $('blockBox').innerHTML = `<h3 style="margin-top:0">People you blocked</h3>` + (ppl && ppl.length
+      ? `<ul class="list">${ppl.map(x => `<li><div class="grow">${esc(x.name)}</div><button type="button" class="ghost small unb" data-u="${esc(x.id)}">Unblock</button></li>`).join('')}</ul>`
+      : '<p class="sub" style="margin:0">Nobody. You can block someone from a conversation or their seller page.</p>');
+    $('blockBox').querySelectorAll('.unb').forEach(b => b.onclick = () => toggleBlock(b.dataset.u));
+  })();
   $('pf').onsubmit = async ev => {
     ev.preventDefault();
     const row = {name: $('pName').value.trim() || p.name, town: $('pTown').value.trim(), pay_note: $('pPay').value.trim()};
@@ -680,7 +863,7 @@ To put it on your phone as an app (with a barcode scanner for listing things fas
 
 Your code works once, so please don't share it. If someone else wants in, tell me and I'll send them their own.
 
-A few safety rules: only list things that are clean, complete, and not recalled; never sell broken or incomplete baby gear; meet somewhere public for pickups; and never send card or bank numbers in messages.
+A few safety rules: only list things that are clean, complete, and not recalled; never sell broken or incomplete baby gear; meet somewhere public for pickups; and never send card or bank numbers in messages. The full buying & selling rules are here: ${SITE_LINK}safety.html
 
 Thanks for helping me test it!
 
@@ -690,12 +873,13 @@ ${me.profile.name}`;
 }
 route(/^\/admin$/, async () => {
   if(!me.profile.is_admin){ location.hash = '#/'; return; }
-  const [{data: inv}, {data: reps}, {data: ideas}, {data: people}, {data: refs}] = await Promise.all([
+  const [{data: inv}, {data: reps}, {data: ideas}, {data: people}, {data: refs}, {data: ureps}] = await Promise.all([
     sb.from('invites').select('*').order('created_at', {ascending:false}),
     sb.from('reports').select('*, listing:listings(id,title,status), who:profiles!reports_reporter_id_fkey(name)').eq('resolved', false).order('created_at', {ascending:false}),
     sb.from('suggestions').select('*, who:profiles!suggestions_user_id_fkey(name)').order('created_at', {ascending:false}),
     sb.from('profiles').select('id,name,town,is_admin,banned,created_at').order('created_at'),
-    sb.from('referrals').select('*').order('created_at', {ascending:false})]);
+    sb.from('referrals').select('*').order('created_at', {ascending:false}),
+    sb.from('user_reports').select('*').eq('resolved', false).order('created_at', {ascending:false})]);
   const names = Object.fromEntries((people||[]).map(p => [p.id, p.name]));
   V().innerHTML = `<h2>Admin</h2>
   <div class="box"><h3 style="margin-top:0">Invite a tester</h3>
@@ -713,7 +897,22 @@ route(/^\/admin$/, async () => {
       ${r.status === 'new' ? `<button class="small refInvite" data-r="${r.id}">Invite them</button><button class="ghost small refNo" data-r="${r.id}">Not now</button>`
         : r.status === 'invited' ? `<span class="sub">Invited${r.invite_code ? ' · code ' + esc(r.invite_code) : ''}</span>${r.invite_code && !(inv||[]).find(i => i.code === r.invite_code)?.used_by ? ` <a class="btn small" style="min-height:40px;padding:6px 12px;font-size:16px" href="${esc(inviteMail(r.invite_code, r.name, r.contact, names[r.by_id]).href)}">Email again</a>` : ''}`
         : '<span class="sub">Not now</span>'}</li>`).join('')}</ul>` : '<p class="muted">No recommendations yet. Testers can recommend people on their Me page.</p>'}</div>
-  <div class="box"><h3 style="margin-top:0">Safety reports (${reps?.length || 0} open)</h3>
+  <div class="box"><h3 style="margin-top:0">Reports about people (${ureps?.length || 0} open)</h3>
+    ${ureps?.length ? `<ul class="list">${ureps.map(r => {
+      const n = (ureps || []).filter(x => x.reported_id === r.reported_id).length;
+      const p = (people || []).find(x => x.id === r.reported_id);
+      return `<li style="align-items:flex-start"><div class="grow"><b>${esc(names[r.reported_id] || 'Someone')}</b>: ${esc(USER_REPORT[r.reason])}${n > 1 ? ` <span class="tag parts">${n} open reports</span>` : ''}
+        <div class="sub">from ${esc(names[r.reporter_id] || 'a tester')} · ${esc(day(r.created_at))}${r.listing_id ? ` · <a href="#/item/${esc(r.listing_id)}">the item</a>` : ''}</div>${r.note ? `<div>${esc(r.note)}</div>` : ''}</div>
+        ${p && !p.banned ? `<button class="bad small ban" data-u="${esc(r.reported_id)}" data-b="1">Remove from beta</button>` : '<span class="sub">Removed</span>'}
+        <button class="ghost small uResolve" data-r="${r.id}">Done</button></li>`; }).join('')}</ul>` : '<p class="muted">No open reports about people.</p>'}
+    <details><summary>When to involve law enforcement</summary>
+      <div class="note warn" style="margin-top:8px">
+        <b>Someone in danger or threatened:</b> the person should call 911 or local police right away.<br>
+        <b>Fraud, scams or theft:</b> the victim reports it themselves to local police, and online scams to the FBI at <a href="https://www.ic3.gov" target="_blank" rel="noopener">ic3.gov</a> and the FTC at <a href="https://reportfraud.ftc.gov" target="_blank" rel="noopener">reportfraud.ftc.gov</a>. The site doesn't report people automatically.<br>
+        <b>Recalled or dangerous products:</b> take the listing down and report the product at <a href="https://www.saferproducts.gov" target="_blank" rel="noopener">SaferProducts.gov</a>.<br>
+        <b>What you can do as admin:</b> remove the person from the beta, keep the reports (don't delete them), and if police ask for records, they can be pulled from your Supabase project. Messages are private, so only share them with police when they ask through proper channels, or with the people in the conversation.
+      </div></details></div>
+  <div class="box"><h3 style="margin-top:0">Item reports (${reps?.length || 0} open)</h3>
     ${reps?.length ? `<ul class="list">${reps.map(r => `<li><div class="grow"><b>${esc(REPORT[r.reason])}</b>: ${r.listing ? `<a href="#/item/${esc(r.listing.id)}">${esc(r.listing.title)}</a>` : 'item gone'}
       <div class="sub">from ${esc(r.who?.name)} · ${esc(day(r.created_at))}</div>${r.note ? `<div>${esc(r.note)}</div>` : ''}</div>
       ${r.listing && r.listing.status !== 'removed' && r.listing.status !== 'sold' ? `<button class="bad small takeDown" data-l="${esc(r.listing.id)}" data-r="${r.id}">Take item down</button>` : ''}
@@ -752,6 +951,7 @@ route(/^\/admin$/, async () => {
   });
   document.querySelectorAll('.refNo').forEach(b => b.onclick = async () => { await sb.from('referrals').update({status: 'declined'}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.delInv').forEach(b => b.onclick = async () => { await sb.from('invites').delete().eq('code', b.dataset.c).is('used_by', null); go(); });
+  document.querySelectorAll('.uResolve').forEach(b => b.onclick = async () => { await sb.from('user_reports').update({resolved: true}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.resolve').forEach(b => b.onclick = async () => { await sb.from('reports').update({resolved: true}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.takeDown').forEach(b => b.onclick = async () => {
     await sb.from('listings').update({status: 'removed'}).eq('id', b.dataset.l);
@@ -789,7 +989,8 @@ async function loadMe(){
   if(!profile || profile.banned){
     await sb.auth.signOut(); me = null; showNav(); shutOut = true; return;
   }
-  me = {id: session.user.id, email: session.user.email, profile};
+  const {data: bl} = await sb.from('blocks').select('blocked_id').eq('blocker_id', session.user.id);
+  me = {id: session.user.id, email: session.user.email, profile, blocked: new Set((bl || []).map(b => b.blocked_id))};
   showNav(); countUnread();
 }
 sb.auth.onAuthStateChange((ev) => { if(ev === 'SIGNED_OUT'){ me = null; showNav(); } if(ev === 'PASSWORD_RECOVERY'){ location.hash = '#/me'; } });
