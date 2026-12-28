@@ -9,6 +9,7 @@ const sb = supabase.createClient(CFG.url, CFG.key, {auth: {persistSession: true,
 
 const FREE_NOTE = "Free during the beta: there are no fees, and buyers and sellers pay each other directly. In the future, Clean Hands-Down plans to hold payments until the buyer gets the item and is happy, with a membership fee and selling fees that are lower for sellers with good ratings. Beta testers will be told well ahead of time, and nothing will ever be charged unless you agree to it first.";
 const KINDS = {book:'Book', toy:'Toy or game', clothing:'Clothing', baby:'Baby & kids gear', home:'Household', parts:'Parts & incomplete', other:'Other'};
+const KIND_PLURAL = {book:'books', toy:'toys and games', clothing:'clothing and shoes', baby:'baby and kids gear', home:'household items', parts:'parts and incomplete items', other:'other kids\' items'};
 const CONDS = {likenew:'Like new', verygood:'Very good', good:'Good', acceptable:'Acceptable', parts:'For parts / incomplete'};
 const CLEAN = {soap_disinfect:'Washed with soap and water, then disinfected', bleach:'Washed, then soaked in a diluted bleach solution and rinsed',
   laundered:'Machine washed and dried on the hottest safe setting', wiped:'Wiped down with soap and water, then a disinfecting wipe'};
@@ -121,6 +122,15 @@ function scanTrouble(r, msgId){
   else if(r && r.error === 'nothing') say(msgId, "Couldn't read a code in that photo. Get closer, hold steady, and make sure the lines are sharp and well lit.");
 }
 
+// ---------- cleaning advice for one kind of item ----------
+function cleanGuideHtml(kind, open){
+  const parts = guideFor(kind);
+  if(!parts.length) return '';
+  return `<details class="guide" ${open ? 'open' : ''}><summary>${ART.clean}How to clean ${esc(KIND_PLURAL[kind] || 'it')} safely</summary>
+    ${parts.map(g => `<h4>${esc(g.title)}</h4><ol>${g.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="check"><b>Before you sell:</b> ${esc(g.check)}</p>`).join('')}
+    <p class="sub" style="margin:8px 0 0"><b>Bleach solution:</b> 1 tablespoon of unscented bleach per gallon of water, mixed fresh. Never mix bleach with other cleaners. <a href="cleaning.html#${esc(parts[0].id)}" target="_blank">Full cleaning guide</a></p></details>`;
+}
+
 // ---------- CPSC recall search (public saferproducts.gov recall API) ----------
 const RECALL_API = 'https://www.saferproducts.gov/RestWebServices/Recall?format=json&';
 const STOP = new Set('with and the for from used size pieces piece set sets toy toys baby babies kids kid child children infant toddler new like good very great boys girls girl boy pack lot of in on by to a an its it this that'.split(' '));
@@ -202,10 +212,11 @@ addEventListener('hashchange', () => { scrollTo(0,0); go(); });
 route(/^\/login$/, () => {
   V().innerHTML = `
   ${shutOut ? '<div class="msg on bad">This account is no longer part of the beta. Contact the person who invited you.</div>' : ''}
+  <div class="hero">${ART.hero}</div>
   <h2>Welcome to the Clean Hands-Down beta</h2>
   <p>Buy and sell clean, honest used kids' things with other beta testers. Joining needs an invite code.</p>
-  <p class="sub">On a phone? After you sign in, <a href="install.html">install it as an app</a> to scan barcodes.</p>
-  <div class="note"><b>Free during the beta.</b> ${esc(FREE_NOTE.replace(/^Free during the beta: /, ''))}</div>
+  <p class="sub">On a phone? After you sign in, <a href="install.html">install it as an app</a> to scan barcodes. New to reselling? Read <a href="cleaning.html">how to clean kids' things safely</a>.</p>
+  <div class="note"><b>Free during the beta.</b> ${esc(FREE_NOTE.replace(/^Free during the beta: (.)/, (m, c) => c.toUpperCase()))}</div>
   <div class="row" style="align-items:stretch">
     <form class="box" id="inForm" style="flex:1 1 300px">
       <h3 style="margin-top:0">Sign in</h3>
@@ -266,9 +277,12 @@ route(/^\/$/, async () => {
     <input id="fTown" class="field" placeholder="Town" value="${esc(q.town||'')}" aria-label="Town">
     <select id="fHow" class="field" aria-label="Pickup or shipping"><option value="">Pickup or shipping</option><option value="pickup" ${q.how==='pickup'?'selected':''}>Local pickup</option><option value="ships" ${q.how==='ships'?'selected':''}>Ships</option></select>
   </div>
+  <div class="chips" id="chips" role="group" aria-label="Show one kind of item">
+    <button type="button" data-k="" aria-pressed="${!q.kind}">${ART.logo}Everything</button>
+    ${Object.entries(KINDS).map(([k,v]) => `<button type="button" data-k="${k}" aria-pressed="${q.kind===k}">${ART.kinds[k]}${esc(v)}</button>`).join('')}</div>
   <div class="msg" id="fMsg" role="status"></div>
   <div id="results" class="grid"></div>
-  <p id="none" class="muted center hide">Nothing matches yet. Try fewer filters, or be the first to <a href="#/sell">list something</a>.</p>`;
+  <p id="none" class="muted center hide"><span class="empty-art">${ART.empty}</span>Nothing matches yet. Try fewer filters, or be the first to <a href="#/sell">list something</a>.</p>`;
   let t;
   const run = async () => {
     const f = {text: $('fText').value.trim(), kind: $('fKind').value, town: $('fTown').value.trim(), how: $('fHow').value};
@@ -290,7 +304,7 @@ route(/^\/$/, async () => {
       const u = d.photos[0] ? urls[i++] : '';
       const s = scoreCache[d.seller_id];
       return `<a class="card" href="#/item/${esc(d.id)}">
-        <div class="ph">${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : 'No photo'}</div>
+        <div class="ph ${u ? '' : 'k-' + esc(d.kind)}">${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : ART.kinds[d.kind] || ''}</div>
         <div class="bd"><span class="price">${money(d.price)}</span><span class="t">${esc(d.title)}</span>
         <span class="sub">${[d.brand, d.size && 'Size ' + d.size].filter(Boolean).map(esc).join(' · ')}</span>
         <span><span class="tag ${d.kind === 'parts' ? 'parts' : ''}">${esc(KINDS[d.kind])}</span>${d.clean_method ? '<span class="tag clean">Cleaned</span>' : ''}${d.recall_status === 'remedied' ? '<span class="tag parts">Recall fixed</span>' : ''}${d.status === 'pending' ? '<span class="tag">Sale pending</span>' : ''}</span>
@@ -299,6 +313,9 @@ route(/^\/$/, async () => {
     }).join('');
     $('none').classList.toggle('hide', data.length > 0);
   };
+  const syncChips = () => document.querySelectorAll('#chips button').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.k === $('fKind').value)));
+  document.querySelectorAll('#chips button').forEach(c => c.onclick = () => { $('fKind').value = c.dataset.k; syncChips(); run(); });
+  $('fKind').addEventListener('change', syncChips);
   ['fKind','fHow'].forEach(id => $(id).onchange = run);
   $('fScan').onclick = async () => {
     $('fMsg').className = 'msg';
@@ -347,6 +364,7 @@ route(/^\/item\/([0-9a-f-]{36})$/, async id => {
         <dt>Listed</dt><dd>${esc(day(it.created_at))}</dd>
       </dl>
       ${it.details ? `<p style="white-space:pre-wrap">${esc(it.details)}</p>` : ''}
+      ${guideFor(it.kind).length ? `<p class="sub">${ART.clean.replace('<svg ', '<svg style="width:26px;height:26px;vertical-align:-7px;margin-right:4px" ')}<a href="cleaning.html#${esc(guideFor(it.kind)[0].id)}" target="_blank">How to clean ${esc(KIND_PLURAL[it.kind] || 'it')} again at home</a></p>` : ''}
       <div class="box"><b>Seller:</b> ${sellerLine(s, it.seller?.name)}${it.seller?.pay_note ? `<br><span class="sub">Takes payment: ${esc(it.seller.pay_note)}</span>` : ''}</div>
       <div id="act"></div>
     </div>
@@ -439,7 +457,7 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     <p class="sub" style="margin:6px 0 0">Books and many toys fill in by themselves. No barcode? Just type it in below.</p>
     <div class="msg" id="scanMsg" role="status"></div>`}
     <label>What is it?</label>
-    <div class="kinds" id="kinds">${Object.entries(KINDS).map(([k,v]) => `<button type="button" data-k="${k}" aria-pressed="${k===it.kind}">${esc(v)}</button>`).join('')}</div>
+    <div class="kinds" id="kinds">${Object.entries(KINDS).map(([k,v]) => `<button type="button" data-k="${k}" aria-pressed="${k===it.kind}">${ART.kinds[k]}${esc(v)}</button>`).join('')}</div>
     <div class="note warn hide" id="partsNote">Parts &amp; incomplete: say exactly what's missing or broken. Never sell baby gear or nursery furniture that is broken or missing parts, even for parts.</div>
     <div class="note warn hide" id="babyNote">Baby gear must be complete, unbroken and not recalled. Cribs made before June 2011 can't be sold. Check for recalls before listing.</div>
     <label for="sTitle">Name</label><input id="sTitle" class="field" maxlength="120" required value="${esc(it.title||'')}" placeholder="Like Wooden train set, 24 pieces">
@@ -454,6 +472,7 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     <h3>Cleaning</h3>
     <div class="row"><div><label for="sClean">How was it cleaned?</label><select id="sClean" class="field"><option value="">Not cleaned yet</option>${Object.entries(CLEAN).map(([k,v]) => `<option value="${k}" ${it.clean_method===k?'selected':''}>${esc(v)}</option>`).join('')}</select></div>
       <div><label for="sCleanOn">When</label><input id="sCleanOn" class="field" type="date" max="${today()}" value="${esc(it.cleaned_on||'')}"></div></div>
+    <div id="cleanGuide"></div>
     <h3>Recall check</h3>
     <div class="box" id="recallBox" style="margin-top:4px">
       <p style="margin-top:0" class="sub">It's against the law to sell a recalled item unless the recall's fix was done. We search the U.S. CPSC recall list for you using the name and brand.</p>
@@ -524,6 +543,7 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
   const sync = () => {
     document.querySelectorAll('#kinds button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === kind)));
     $('partsNote').classList.toggle('hide', kind !== 'parts');
+    if($('cleanGuide').dataset.k !== kind){ $('cleanGuide').dataset.k = kind; $('cleanGuide').innerHTML = cleanGuideHtml(kind, false); }
     $('babyNote').classList.toggle('hide', kind !== 'baby');
     $('missBox').classList.toggle('hide', kind !== 'parts');
     $('compBox').classList.toggle('hide', kind === 'parts' || kind === 'clothing');
@@ -800,7 +820,7 @@ route(/^\/me$/, async () => {
       <div class="msg" id="pwMsg" role="status"></div><p><button type="submit" class="ghost">Change password</button></p></form>
     <p class="sub">Signed in as ${esc(me.email)}</p>
     <div class="box" id="blockBox"></div>
-    <p><button class="ghost" id="out">Sign out</button> <a href="terms.html" target="_blank">Beta rules</a> · <a href="safety.html" target="_blank">Buying &amp; selling safely</a></p>`;
+    <p><button class="ghost" id="out">Sign out</button> <a href="terms.html" target="_blank">Beta rules</a> · <a href="safety.html" target="_blank">Buying &amp; selling safely</a> · <a href="cleaning.html" target="_blank">Cleaning guide</a></p>`;
   (async () => {
     const ids = [...me.blocked];
     const {data: ppl} = ids.length ? await sb.from('profiles').select('id,name').in('id', ids) : {data: []};
@@ -981,6 +1001,7 @@ function showInstall(){
 }
 
 // ---------- start ----------
+$('logoArt').innerHTML = ART.logo;
 function showNav(){
   const on = !!me;
   $('nav').classList.toggle('hide', !on); $('suggestBtn').classList.toggle('hide', !on);

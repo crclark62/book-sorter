@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to clean kids' things safely — Clean Hands-Down</title>
+<meta name="theme-color" content="#ffcf33"><link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#0d1f45,#f3f5fb);--bg:light-dark(#fff,#0e1a33);--card:light-dark(#f2f5fb,#162547);--line:light-dark(#c9d1e3,#33456e);--soft:light-dark(#4a5878,#b9c3da)}
+body{margin:0;font:19px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:#ffcf33;color:#0d1f45;padding:14px max(5vw,16px);display:flex;align-items:center;gap:12px}
+header svg{width:52px;height:52px;flex:none}h1{margin:0;font-size:25px}
+main{max-width:820px;margin:0 auto;padding:8px max(5vw,16px) 60px}
+.rules{background:var(--card);border:3px solid var(--line);border-left:10px solid #1f4fd1;border-radius:16px;padding:12px 18px;margin:16px 0}
+.rules li{margin:6px 0}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+nav.toc a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:2px solid var(--line);border-radius:12px;text-decoration:none;color:var(--ink);font-weight:700;font-size:16px;background:var(--card)}
+section{border-top:3px solid var(--line);padding-top:8px;margin-top:22px;scroll-margin-top:12px}
+section h2{display:flex;align-items:center;gap:12px;font-size:22px;margin:10px 0 2px}
+section h2 svg{width:44px;height:44px;flex:none}
+.eg{color:var(--soft);font-size:16px;margin:0 0 6px}
+ol{padding-left:24px}ol li{margin:6px 0}
+.check{background:light-dark(#fff4d6,#3a2f0e);border-left:8px solid #ffcf33;border-radius:10px;padding:8px 14px}
+a{color:#1f4fd1}
+.src{color:var(--soft);font-size:15px;margin-top:30px}
+</style></head>
+<body><header><span id="logo"></span><h1>How to clean kids' things safely</h1></header><main>
+<p>Clean every item before you list it, and again before it goes to the buyer. Buyers can use the same steps to clean things again at home.</p>
+<div class="rules"><b>The basics</b><ul id="rules"></ul></div>
+<nav class="toc" id="toc" aria-label="Kinds of items"></nav>
+<div id="sections"></div>
+<p class="src">Sources: sanitizing strength and steps follow the CDC's guidance for cleaning toys and surfaces in child care settings; product rules follow the U.S. Consumer Product Safety Commission's guide for resellers. Always follow the product's own manual or care tag when it says something different.</p>
+<p><a href="./">← Back to Clean Hands-Down</a> · <a href="safety.html">Buying &amp; selling safely</a></p>
+</main>
+<script src="art.js"></script><script src="guide.js"></script>
+<script>
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon = {hard:'toy', bath:'toy', electronic:'other', wood:'toy', soft:'baby', clothing:'clothing', books:'book', gear:'baby', carseat:'baby', kitchen:'home', games:'parts'};
+document.getElementById('logo').innerHTML = ART.clean;
+document.getElementById('rules').innerHTML = CLEAN_RULES.map(r => `<li>${esc(r)}</li>`).join('');
+document.getElementById('toc').innerHTML = CLEAN_GUIDE.map(g => `<a href="#${g.id}">${esc(g.title.split(':')[0].split(',')[0])}</a>`).join('');
+document.getElementById('sections').innerHTML = CLEAN_GUIDE.map(g => `<section id="${g.id}"><h2>${ART.kinds[icon[g.id]]}${esc(g.title)}</h2><p class="eg">${esc(g.eg)}</p>
+  <ol>${g.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="check"><b>Before you sell:</b> ${esc(g.check)}</p></section>`).join('');
+if(location.hash){ const t = document.getElementById(location.hash.slice(1)); if(t) t.scrollIntoView(); }
+</script></body></html>
