@@ -11,8 +11,14 @@ const PILES = {sell: 'Sell', lot: 'Lot', donate: 'Donate'};
 const CONDS = {likenew: 'Like New', verygood: 'Very Good', good: 'Good', acceptable: 'Acceptable'};
 const BOX_LETTER = {sell: 'S', lot: 'L', donate: 'D'};
 const BOX_RE = /^[SLD][0-9]{1,4}$/;
-const ID_RE = /^([0-9X]{10,13}|T)-\d{10,16}$/;
-const COVER_HOSTS = ['https://covers.openlibrary.org/', 'https://books.google.com/'];
+const ID_RE = /^([0-9X]{8,14}|T)-\d{10,16}$/;
+const COVER_HOSTS = ['https://covers.openlibrary.org/', 'https://books.google.com/',
+  'https://images.openfoodfacts.org/', 'https://images.openproductsfacts.org/', 'https://images.openbeautyfacts.org/'];
+// item kinds: what the app sorts besides books
+const CATS = {book: 'Book', toy: 'Toy or game', clothing: 'Clothing', baby: 'Baby & kids gear', home: 'Household', other: 'Other'};
+// eBay draft category per kind; blank = choose it on eBay when you open the draft
+const EBAY_CAT = {book: '279', toy: '', clothing: '', baby: '', home: '', other: ''};
+const LOT_NAME = {book: "Children's Books", toy: 'Toys & Games', clothing: 'Clothing Items', baby: 'Baby & Kids Items', home: 'Household Items', other: 'Items'};
 const EBAY_ACTION = 'Action(SiteID=US|Country=US|Currency=USD|Version=1193|CC=UTF-8)';
 const EBAY_CATEGORY = '279';   // Books & Magazines > Children & Young Adults
 
@@ -95,7 +101,7 @@ function cleanItem(id, body){
   const s = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
   const pile = PILES[body.pile] ? body.pile : null;
   if(!pile) return null;
-  const isbn = s(body.isbn, 13).replace(/[^0-9X]/g, '');
+  const isbn = s(body.isbn, 14).replace(/[^0-9X]/g, '');
   let thumb = String(body.thumb || '');
   if(!okThumb(thumb) || thumb.length > 150000) thumb = '';
   const box = s(body.box, 5).toUpperCase();
@@ -104,6 +110,9 @@ function cleanItem(id, body){
     cond: CONDS[body.cond] ? body.cond : '',
     box: BOX_RE.test(box) ? box : '',
     set: s(body.set, 60).replace(/\s+/g, ' '),
+    cat: CATS[body.cat] ? body.cat : 'book',
+    brand: s(body.brand, 60), size: s(body.size, 30), notes: s(body.notes, 400),
+    sanitized: !!body.sanitized, complete: !!body.complete,
     thumb, added: Number.isFinite(+body.added) && +body.added > 0 ? Math.round(+body.added) : Date.now()
   };
 }
@@ -125,8 +134,32 @@ function hasImage(url){
   });
 }
 const fixGoogle = u => String(u || '').replace('http://', 'https://').replace('&edge=curl', '');
+const isBookCode = c => /^97[89]\d{10}$/.test(c);
+async function lookupProduct(code){
+  const info = {}; let failed = false;
+  const hosts = ['world.openproductsfacts.org', 'world.openfoodfacts.org', 'world.openbeautyfacts.org'];
+  for(const h of hosts){
+    try{
+      const d = await getJson('https://' + h + '/api/v2/product/' + code + '.json?fields=product_name,brands,image_front_small_url,image_front_url,generic_name');
+      const p = d && d.status === 1 ? d.product || {} : null;
+      if(!p) continue;
+      info.title = (p.product_name || p.generic_name || '').trim();
+      info.brand = (p.brands || '').split(',')[0].trim();
+      const img = p.image_front_small_url || p.image_front_url || '';
+      if(COVER_HOSTS.some(x => img.startsWith(x))) info.cover = img;
+      if(h === 'world.openfoodfacts.org') info.food = true;
+      if(info.title || info.cover) break;
+    }catch(e){ failed = true; }
+  }
+  return {info, failed};
+}
 async function lookup(isbn){
   if(state.lookups[isbn]) return state.lookups[isbn];
+  if(!isBookCode(isbn)){
+    const {info, failed} = await lookupProduct(isbn);
+    if(!failed || info.title){ state.lookups[isbn] = info; trimLookups(); writeState(); }
+    return info;
+  }
   const info = {}; let failed = false;
   try{
     const d = (await getJson('https://openlibrary.org/api/books?bibkeys=ISBN:' + isbn + '&format=json&jscmd=data'))['ISBN:' + isbn] || {};
@@ -194,8 +227,9 @@ const csv = rows => rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n
 const boxSort = b => { const m = /^([SLD])(\d+)$/.exec(b.box || ''); return m ? 'SLD'.indexOf(m[1]) * 100000 + +m[2] : 9e9; };
 function exportCsv(){
   const rows = Object.values(state.books).sort((a, b) => boxSort(a) - boxSort(b) || a.added - b.added);
-  return csv([['Box', 'Pile', 'ISBN', 'Title', 'Set', 'Condition', 'Price'],
-    ...rows.map(b => [b.box, PILES[b.pile], b.isbn, b.title, b.set, CONDS[b.cond] || '', b.price])]);
+  return csv([['Box', 'Pile', 'Kind', 'Barcode / ISBN', 'Title', 'Brand', 'Size', 'Set', 'Condition', 'Cleaned & sanitized', 'All parts', 'Notes', 'Price'],
+    ...rows.map(b => [b.box, PILES[b.pile], CATS[b.cat || 'book'], b.isbn, b.title, b.brand || '', b.size || '', b.set,
+      CONDS[b.cond] || '', b.sanitized ? 'Yes' : '', b.complete ? 'Yes' : '', b.notes || '', b.price])]);
 }
 function ebayTitle(t){
   t = (t || '').trim().replace(/\s+—\s+/g, ' by ').replace(/\s+/g, ' ');
@@ -204,9 +238,22 @@ function ebayTitle(t){
 }
 const priceNum = p => { const m = /\d+(?:\.\d{1,2})?/.exec(String(p || '').replace(/,/g, '')); return m ? +m[0] : 0; };
 const escHtml = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function itemTitle(b){
+  if((b.cat || 'book') === 'book') return ebayTitle(b.title);
+  const t = [b.brand && !(b.title || '').toLowerCase().includes(b.brand.toLowerCase()) ? b.brand : '', b.title, b.size ? 'Size ' + b.size : ''].filter(Boolean).join(' ');
+  return ebayTitle(t);
+}
 function ebayDesc(b){
-  const parts = ['<p><b>' + (escHtml(b.title) || 'Children&#39;s book') + '</b></p>'];
-  if(b.isbn) parts.push('<p>ISBN: ' + b.isbn + '</p>');
+  const book = (b.cat || 'book') === 'book';
+  const parts = ['<p><b>' + (escHtml(b.title) || (book ? 'Children&#39;s book' : 'Item')) + '</b></p>'];
+  if(!book){
+    if(b.brand) parts.push('<p>Brand: ' + escHtml(b.brand) + '</p>');
+    if(b.size) parts.push('<p>Size: ' + escHtml(b.size) + '</p>');
+  }
+  if(b.isbn) parts.push('<p>' + (book ? 'ISBN: ' : 'Barcode: ') + b.isbn + '</p>');
+  if(b.sanitized) parts.push('<p>Cleaned and sanitized.</p>');
+  if(b.complete) parts.push('<p>All parts and pieces included.</p>');
+  if(b.notes) parts.push('<p>' + escHtml(b.notes) + '</p>');
   parts.push(b.cond ? '<p>Condition: ' + CONDS[b.cond] + '. Please see the photos.</p>' : '<p>Please see the photos for condition.</p>');
   return parts.join('');
 }
@@ -214,9 +261,10 @@ const publicPhoto = t => COVER_HOSTS.some(h => (t || '').startsWith(h)) ? t.repl
 function boxLabel(group){ const b = [...new Set(group.map(x => x.box).filter(Boolean))].sort(); return b.length ? b.join(',').slice(0, 18) + ' ' : ''; }
 function groupRow(group, sku, title, heading){
   const total = group.reduce((t, b) => t + priceNum(b.price), 0);
-  const items = group.map(b => '<li>' + escHtml(b.title || 'Untitled') + (b.isbn ? ' (ISBN ' + b.isbn + ')' : '') + (b.cond ? ' - ' + CONDS[b.cond] : '') + '</li>').join('');
+  const items = group.map(b => '<li>' + escHtml(itemTitle(b) || 'Untitled') + (b.isbn && (b.cat || 'book') === 'book' ? ' (ISBN ' + b.isbn + ')' : '') + (b.cond ? ' - ' + CONDS[b.cond] : '') + (b.sanitized ? ', cleaned and sanitized' : '') + '</li>').join('');
   const photos = group.map(b => publicPhoto(b.thumb)).filter(Boolean).slice(0, 12).join('|');
-  return ['Draft', sku, EBAY_CATEGORY, title, '', total ? total.toFixed(2) : '', '1', photos, 'USED',
+  const kinds = [...new Set(group.map(b => b.cat || 'book'))];
+  return ['Draft', sku, kinds.length === 1 ? EBAY_CAT[kinds[0]] : '', title, '', total ? total.toFixed(2) : '', '1', photos, 'USED',
     '<p><b>' + escHtml(heading) + ':</b></p><ul>' + items + '</ul><p>Please see the photos.</p>', 'FixedPrice'];
 }
 function ebayDrafts(){
@@ -227,22 +275,26 @@ function ebayDrafts(){
   for(const b of rows){
     if(b.pile !== 'sell' || b.set) continue;
     const p = priceNum(b.price);
-    out.push(['Draft', ((b.box ? b.box + ' ' : '') + (b.isbn || ebayTitle(b.title) || b.id)).slice(0, 50), EBAY_CATEGORY,
-      ebayTitle(b.title) || "Children's book", '', p ? p.toFixed(2) : '', '1', publicPhoto(b.thumb), 'USED', ebayDesc(b), 'FixedPrice']);
+    out.push(['Draft', ((b.box ? b.box + ' ' : '') + (b.isbn || ebayTitle(b.title) || b.id)).slice(0, 50), EBAY_CAT[b.cat || 'book'],
+      itemTitle(b) || ((b.cat || 'book') === 'book' ? "Children's book" : 'Item'), '', p ? p.toFixed(2) : '', '1', publicPhoto(b.thumb), 'USED', ebayDesc(b), 'FixedPrice']);
   }
   for(const group of Object.values(sets)){
     const name = group[0].set;
     const authors = new Set(group.filter(b => b.title.includes(' — ')).map(b => b.title.split(' — ')[1].trim()));
     const author = authors.size === 1 ? [...authors][0] : '';
-    const head = group.length > 1 ? 'Lot of ' + group.length + ' ' + name + ' Books' : name + ' Book';
+    const kinds = [...new Set(group.map(b => b.cat || 'book'))];
+    const noun = kinds.length === 1 && kinds[0] === 'book' ? ['Book', 'Books'] : ['', 'Items'];
+    const head = group.length > 1 ? 'Lot of ' + group.length + ' ' + name + ' ' + noun[1] : (name + ' ' + noun[0]).trim();
     out.push(groupRow(group, boxLabel(group) + 'SET ' + name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30),
       ebayTitle(head + (author ? ' by ' + author : '')), name + ' set of ' + group.length + ' book' + (group.length > 1 ? 's' : '')));
   }
-  const lot = rows.filter(b => b.pile === 'lot' && !b.set);
-  if(lot.length){
-    const names = lot.filter(b => b.title).map(b => ebayTitle(b.title));
-    out.push(groupRow(lot, boxLabel(lot) + 'LOT-' + lot.length, ebayTitle('Lot of ' + lot.length + " Children's Books - " + names.join(', ')),
-      'Lot of ' + lot.length + " children's books"));
+  // the rest of the Lot pile: one lot for each kind of item, so books and toys aren't sold together
+  const lots = {};
+  for(const b of rows) if(b.pile === 'lot' && !b.set) (lots[b.cat || 'book'] = lots[b.cat || 'book'] || []).push(b);
+  for(const [kind, lot] of Object.entries(lots)){
+    const names = lot.filter(b => b.title).map(itemTitle);
+    out.push(groupRow(lot, boxLabel(lot) + 'LOT-' + kind.toUpperCase() + '-' + lot.length,
+      ebayTitle('Lot of ' + lot.length + ' ' + LOT_NAME[kind] + ' - ' + names.join(', ')), 'Lot of ' + lot.length + ' ' + LOT_NAME[kind].toLowerCase()));
   }
   return csv(out);
 }
@@ -279,7 +331,7 @@ async function handle(method, path, body){
     if(p === '/api/trash') return json(Object.values(state.trash).sort((a, b) => (b.deleted || 0) - (a.deleted || 0)));
     if(p === '/api/export.csv') return text(exportCsv(), 'text/csv');
     if(p === '/api/ebay-drafts.csv') return text(ebayDrafts(), 'text/csv');
-    if((m = /^\/api\/lookup\/([0-9X]{10,13})$/.exec(p))) return json(await lookup(m[1]));
+    if((m = /^\/api\/lookup\/([0-9X]{8,14})$/.exec(p))) return json(await lookup(m[1]));
     if(p === '/api/covers'){ const q = (url.searchParams.get('q') || '').trim().slice(0, 120); return json(q ? await findCovers(q) : []); }
   }
   if(method === 'PUT' && (m = /^\/api\/books\/([^/]+)$/.exec(p))){
