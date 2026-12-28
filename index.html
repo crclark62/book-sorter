@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Book Sorter</title>
+<title>Clean Hand-Downs</title>
 <meta name="theme-color" content="#1f4fd1">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -191,7 +191,7 @@ body.pc .card .top .thumb{width:150px;height:200px}
 </head>
 <body>
 <header><div class="wrap">
-  <h1>Book Sorter</h1>
+  <h1>Clean Hand-Downs</h1>
   <p id="totals">Scan a book to get started.</p>
 </div></header>
 
@@ -382,7 +382,7 @@ body.pc .card .top .thumb{width:150px;height:200px}
 
   <div class="pconly" id="backupBox">
     <h3 style="margin:0 0 6px;font-size:22px">Backup</h3>
-    <p class="step">The book list lives only on this phone. Save a backup file now and then (and before getting a new phone) and keep it in Google Drive or email it to yourself.</p>
+    <p class="step">Your list lives only on this phone. Save a backup file now and then (and before getting a new phone) and keep it in Google Drive or email it to yourself.</p>
     <div class="row">
       <button type="button" class="btn" id="backupBtn">Save a backup file</button>
       <button type="button" class="ghost" id="restoreBtn">Load a backup file</button>
@@ -1045,7 +1045,7 @@ $('restoreFile').onchange = async e => {
     const n = await BookStore.restoreBackup(txt, had ? 'merge' : 'replace');
     $('backupNote').textContent = 'Loaded ' + n + ' book' + (n === 1 ? '' : 's') + ' from the backup' + (had ? ' (added to the books already here).' : '.');
     await refresh();
-  }catch(err){ $('backupNote').textContent = "That file isn't a Book Sorter backup."; }
+  }catch(err){ $('backupNote').textContent = "That file isn't a Clean Hand-Downs backup."; }
 };
 const money = n => '$' + n.toFixed(2);
 function renderTrash(){

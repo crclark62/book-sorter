@@ -1,7 +1,7 @@
 {
-  "name": "Book Sorter",
-  "short_name": "Book Sorter",
-  "description": "Scan children's books, sort them into piles and boxes, and get them ready to sell.",
+  "name": "Clean Hand-Downs: Kids Resale",
+  "short_name": "Hand-Downs",
+  "description": "Scan, clean, sort and box outgrown kids' things, books, toys, clothes and baby gear, and get them ready to sell.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
