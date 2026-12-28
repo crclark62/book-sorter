@@ -271,9 +271,9 @@ route(/^\/$/, async () => {
   <h2>Shop</h2>
   <p class="sub" style="margin-top:-6px">Free during the beta. You pay the seller directly. <a href="terms.html#fees" target="_blank">About future fees</a></p>
   <div class="filters">
-    <div style="display:flex;gap:8px;flex:2 1 280px"><input id="fText" class="field" type="search" placeholder="Search, like stroller or 3T" value="${esc(q.text||'')}" aria-label="Search">
+    <div class="srch" style="display:flex;gap:8px"><input id="fText" class="field" type="search" placeholder="Search: stroller, 3T…" value="${esc(q.text||'')}" aria-label="Search">
       <button type="button" id="fScan" class="ghost" style="flex:none" aria-label="Scan a barcode or QR code">Scan</button></div>
-    <select id="fKind" class="field" aria-label="Kind of item"><option value="">Every kind of item</option>${Object.entries(KINDS).map(([k,v]) => `<option value="${k}" ${q.kind===k?'selected':''}>${esc(v)}</option>`).join('')}</select>
+    <select id="fKind" class="field hide" aria-hidden="true" tabindex="-1"><option value="">Every kind of item</option>${Object.entries(KINDS).map(([k,v]) => `<option value="${k}" ${q.kind===k?'selected':''}>${esc(v)}</option>`).join('')}</select>
     <input id="fTown" class="field" placeholder="Town" value="${esc(q.town||'')}" aria-label="Town">
     <select id="fHow" class="field" aria-label="Pickup or shipping"><option value="">Pickup or shipping</option><option value="pickup" ${q.how==='pickup'?'selected':''}>Local pickup</option><option value="ships" ${q.how==='ships'?'selected':''}>Ships</option></select>
   </div>

@@ -58,7 +58,7 @@ textarea.field{min-height:96px}
 .tag.parts{border-color:var(--red);color:var(--red)}
 .tag.clean{border-color:var(--green);color:var(--green)}
 .badge{display:inline-block;font-size:13px;font-weight:800;border-radius:8px;padding:1px 8px;background:var(--green);color:#fff}
-.filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}.filters>*{flex:1 1 170px}
+.filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}.filters>*{flex:1 1 170px}.filters select{min-width:12.5em}.filters .srch{flex:3 1 300px}
 .detail{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px}
 @media (max-width:760px){.detail{grid-template-columns:1fr}}
 .gallery img.big{width:100%;aspect-ratio:1;object-fit:contain;background:var(--card);border-radius:16px;border:3px solid var(--line)}
@@ -88,7 +88,7 @@ header h1 a{display:inline-flex;align-items:center}
 .ph.k-book{background:#dfe8ff}.ph.k-toy{background:#ffe9e3}.ph.k-clothing{background:#ddf4e6}.ph.k-baby{background:#fde6ef}
 .ph.k-home{background:#fff3cc}.ph.k-parts{background:#ddf3f8}.ph.k-other{background:#e8efff}
 @media (prefers-color-scheme: dark){.ph[class*=k-]{filter:brightness(.8)}}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin:0 0 6px;scrollbar-width:thin}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 8px;margin:0 0 6px}
 .chips button{flex:none;background:var(--card);color:var(--ink);border-color:var(--line);min-height:46px;padding:6px 14px 6px 8px;font-size:16px;border-radius:999px}
 .chips button svg{width:28px;height:28px}
 .chips button[aria-pressed=true]{background:#0d1f45;color:var(--sun);border-color:#0d1f45}
