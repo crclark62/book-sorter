@@ -239,6 +239,7 @@ body.pc .card .top .thumb{width:150px;height:200px}
       <button type="button" data-k="clothing">Clothing</button>
       <button type="button" data-k="baby">Baby &amp; kids gear</button>
       <button type="button" data-k="home">Household</button>
+      <button type="button" data-k="parts">Parts &amp; incomplete</button>
       <button type="button" data-k="other">Other</button>
     </div>
     <div id="xFields" class="hide">
@@ -259,10 +260,11 @@ body.pc .card .top .thumb{width:150px;height:200px}
         </select>
       </div>
       <label class="tick" id="completeRow"><input type="checkbox" id="cComplete"> All parts and pieces included</label>
-      <label for="cNotes">Details buyers should know (optional)</label>
+      <label for="cNotes" id="notesLabel">Details buyers should know (optional)</label>
       <textarea class="field" id="cNotes" rows="2" placeholder="Like small stain on sleeve, batteries not included"></textarea>
       <p class="step hide" id="foodNote" style="color:var(--red)">Food and drink: only sell it sealed and before its date.</p>
       <p class="step hide" id="recallNote">Kids' items: use the <b>Check for recalls</b> button below before you sell it. It is against the law to sell a recalled product.</p>
+      <p class="step hide" id="partsNote" style="color:var(--red)">Parts &amp; incomplete: say exactly what's missing or broken. It's listed on eBay as "For parts or not working". Never sell baby gear or nursery furniture that is broken or missing parts, even for parts.</p>
       <p class="step hide" id="babyNote" style="color:var(--red)">Don't sell a crib made before June 2011, or any nursery furniture or baby gear that is broken, wobbly or missing parts.</p>
     </div>
     <div class="row">
@@ -348,6 +350,12 @@ body.pc .card .top .thumb{width:150px;height:200px}
     <button type="button" data-tab="donate" aria-pressed="false">Donate</button>
     <button type="button" data-tab="sold" aria-pressed="false">Sold</button>
   </div>
+  <label for="kindFilter" class="step" style="display:block;margin:10px 0 4px">Show</label>
+  <select class="field" id="kindFilter" style="max-width:20em">
+    <option value="">Every kind of item</option>
+    <option value="book">Books</option><option value="toy">Toys and games</option><option value="clothing">Clothing</option>
+    <option value="baby">Baby &amp; kids gear</option><option value="home">Household</option><option value="parts">Parts &amp; incomplete</option><option value="other">Other</option>
+  </select>
   <p class="msg" id="syncNote" role="status"></p>
   <ul class="list" id="list"></ul>
   <div id="desk" class="hide">
@@ -555,6 +563,7 @@ const PRICE_GROUPS = [
 const ITEM_GROUPS = k => [
   {title:'What it really sold for (best guide)', best:true, sites:[
     ['eBay — sold', i => 'https://www.ebay.com/sch/i.html?_nkw=' + i + '&LH_Sold=1&LH_Complete=1', t => 'https://www.ebay.com/sch/i.html?_nkw=' + E(t) + '&LH_Sold=1&LH_Complete=1'],
+    ...(k === 'parts' ? [['eBay — sold for parts', i => 'https://www.ebay.com/sch/i.html?_nkw=' + i + '&LH_Sold=1&LH_Complete=1&LH_ItemCondition=7000', t => 'https://www.ebay.com/sch/i.html?_nkw=' + E(t) + '&LH_Sold=1&LH_Complete=1&LH_ItemCondition=7000']] : []),
   ]},
   {title:'What other sellers are asking', sites:[
     ['eBay — for sale', i => 'https://www.ebay.com/sch/i.html?_nkw=' + i, t => 'https://www.ebay.com/sch/i.html?_nkw=' + E(t)],
@@ -562,7 +571,7 @@ const ITEM_GROUPS = k => [
     ['Facebook Marketplace', null, t => 'https://www.facebook.com/marketplace/search/?query=' + E(t)],
     ...(k === 'clothing' || k === 'baby' ? [['Poshmark', null, t => 'https://poshmark.com/search?query=' + E(t)]] : []),
   ]},
-  ...(k === 'toy' || k === 'baby' ? [{title:'Safety first', sites:[
+  ...(k === 'toy' || k === 'baby' || k === 'parts' ? [{title:'Safety first', sites:[
     ['Check for recalls', null, t => 'https://www.cpsc.gov/Recalls?search_combined_fields=' + E(t)],
   ]}] : []),
 ];
@@ -642,7 +651,7 @@ $('rotBtn').onclick = async () => {
 $('tcAdd').onclick = () => openBook('', $('tcTitle').textContent);
 
 /* ---------- what kind of item ---------- */
-const KINDS = {book:'Book', toy:'Toy or game', clothing:'Clothing', baby:'Baby & kids gear', home:'Household', other:'Other'};
+const KINDS = {book:'Book', toy:'Toy or game', clothing:'Clothing', baby:'Baby & kids gear', home:'Household', parts:'Parts & incomplete', other:'Other'};
 function setKind(k){
   k = KINDS[k] ? k : 'book';
   if(cur) cur.cat = k;
@@ -650,7 +659,10 @@ function setKind(k){
   const book = k === 'book';
   $('xFields').classList.toggle('hide', book);
   $('sizeRow').classList.toggle('hide', !(k === 'clothing' || k === 'baby'));
-  $('completeRow').classList.toggle('hide', k === 'clothing');
+  $('completeRow').classList.toggle('hide', k === 'clothing' || k === 'parts');
+  $('partsNote').classList.toggle('hide', k !== 'parts');
+  $('notesLabel').textContent = k === 'parts' ? "What's missing or broken" : 'Details buyers should know (optional)';
+  $('cNotes').placeholder = k === 'parts' ? 'Like 3 puzzle pieces missing, music button does not work' : 'Like small stain on sleeve, batteries not included';
   $('recallNote').classList.toggle('hide', !(k === 'toy' || k === 'baby'));
   $('babyNote').classList.toggle('hide', k !== 'baby');
   $('cleanHowBody').innerHTML = cleanGuideHtml(k);
@@ -670,7 +682,7 @@ const CLEAN_GUIDE = {
   fabric: ['Clothing, bedding and soft toys', ['Check the care label.',
     'Machine-wash it in the hottest water the label allows.', 'Dry it completely, on warm if the label allows.']],
 };
-const GUIDE_FOR = {toy:['hard','nowater','fabric'], clothing:['fabric'], baby:['hard','fabric'], home:['hard','nowater'], other:['hard','nowater','fabric'], book:[]};
+const GUIDE_FOR = {toy:['hard','nowater','fabric'], clothing:['fabric'], baby:['hard','fabric'], home:['hard','nowater'], parts:['hard','nowater','fabric'], other:['hard','nowater','fabric'], book:[]};
 function cleanGuideHtml(k){
   return (GUIDE_FOR[k] || []).map(g => `<h4>${esc(CLEAN_GUIDE[g][0])}</h4><ol>${CLEAN_GUIDE[g][1].map(s => `<li>${esc(s)}</li>`).join('')}</ol>`).join('');
 }
@@ -921,7 +933,8 @@ function render(){
     b.setAttribute('aria-pressed', String(k === tab));
   });
   const show = (tab === 'sold' ? items.filter(i => i.sold).sort((a,b) => b.sold.at - a.sold.at)
-    : items.filter(i => !i.sold && (tab === 'all' || i.pile === tab)).sort((a,b) => (b.added||0) - (a.added||0)));
+    : items.filter(i => !i.sold && (tab === 'all' || i.pile === tab)).sort((a,b) => (b.added||0) - (a.added||0)))
+    .filter(i => !$('kindFilter').value || (i.cat || 'book') === $('kindFilter').value);
   renderSums(); renderBoxes();
   $('setNames').innerHTML = [...new Set(items.map(i => (i.set || '').trim()).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join('');
   if(PC){ renderDesk(show); return; }
@@ -932,9 +945,10 @@ function render(){
         <p class="t">${i.box ? `<span class="boxtag">${esc(i.box)}</span>` : ''}${esc(i.title || 'No title')} <span class="tag ${esc(i.pile)}">${esc(PILES[i.pile] || '')}</span></p>
         <p class="s">${i.cat && i.cat !== 'book' ? `<span class="kindtag">${esc(KINDS[i.cat] || '')}</span> ` : ''}${i.brand ? esc(i.brand) + ' · ' : ''}${i.size ? 'Size ' + esc(i.size) + ' · ' : ''}${i.isbn ? esc(i.isbn) : 'No number'}${CONDS[i.cond] ? ' · ' + CONDS[i.cond] : ''}${i.sanitized ? ' · Sanitized' : ''}${i.price ? ' · ' + esc(i.price) : ''}${i.set ? ' · Set: ' + esc(i.set) : ''}${i.sold ? ' · <b>Sold ' + esc(new Date(i.sold.at).toLocaleDateString()) + (i.sold.where ? ' on ' + esc(i.sold.where) : '') + '</b>' : ''}</p>
       </div>
-    </li>`).join('') : `<li class="empty">${tab === 'all' ? 'Nothing here yet. Tap Scan a Barcode above.' : 'Nothing in this pile yet.'}</li>`;
+    </li>`).join('') : `<li class="empty">${$('kindFilter').value ? 'Nothing of that kind here.' : tab === 'all' ? 'Nothing here yet. Tap Scan a Barcode above.' : 'Nothing in this pile yet.'}</li>`;
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+$('kindFilter').onchange = () => render();
 function editMode(on){
   $('cBoxRow').classList.toggle('hide', !on); $('delBtn').classList.toggle('hide', !on); $('soldBtn').classList.toggle('hide', !on);
   $('skipBtn').textContent = on ? 'Close without saving' : 'Cancel this book';

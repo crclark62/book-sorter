@@ -15,10 +15,10 @@ const ID_RE = /^([0-9X]{8,14}|T)-\d{10,16}$/;
 const COVER_HOSTS = ['https://covers.openlibrary.org/', 'https://books.google.com/',
   'https://images.openfoodfacts.org/', 'https://images.openproductsfacts.org/', 'https://images.openbeautyfacts.org/'];
 // item kinds: what the app sorts besides books
-const CATS = {book: 'Book', toy: 'Toy or game', clothing: 'Clothing', baby: 'Baby & kids gear', home: 'Household', other: 'Other'};
+const CATS = {book: 'Book', toy: 'Toy or game', clothing: 'Clothing', baby: 'Baby & kids gear', home: 'Household', parts: 'Parts & incomplete', other: 'Other'};
 // eBay draft category per kind; blank = choose it on eBay when you open the draft
-const EBAY_CAT = {book: '279', toy: '', clothing: '', baby: '', home: '', other: ''};
-const LOT_NAME = {book: "Children's Books", toy: 'Toys & Games', clothing: 'Clothing Items', baby: 'Baby & Kids Items', home: 'Household Items', other: 'Items'};
+const EBAY_CAT = {book: '279', toy: '', clothing: '', baby: '', home: '', parts: '', other: ''};
+const LOT_NAME = {book: "Children's Books", toy: 'Toys & Games', clothing: 'Clothing Items', baby: 'Baby & Kids Items', home: 'Household Items', parts: 'Parts & Incomplete Items', other: 'Items'};
 const EBAY_ACTION = 'Action(SiteID=US|Country=US|Currency=USD|Version=1193|CC=UTF-8)';
 const EBAY_CATEGORY = '279';   // Books & Magazines > Children & Young Adults
 
@@ -257,9 +257,10 @@ function ebayTitle(t){
 }
 const priceNum = p => { const m = /\d+(?:\.\d{1,2})?/.exec(String(p || '').replace(/,/g, '')); return m ? +m[0] : 0; };
 const escHtml = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const ebayCond = b => (b.cat === 'parts' ? 'FOR_PARTS_OR_NOT_WORKING' : 'USED');
 function itemTitle(b){
   if((b.cat || 'book') === 'book') return ebayTitle(b.title);
-  const t = [b.brand && !(b.title || '').toLowerCase().includes(b.brand.toLowerCase()) ? b.brand : '', b.title, b.size ? 'Size ' + b.size : ''].filter(Boolean).join(' ');
+  const t = [b.brand && !(b.title || '').toLowerCase().includes(b.brand.toLowerCase()) ? b.brand : '', b.title, b.size ? 'Size ' + b.size : '', b.cat === 'parts' ? '- For Parts or Incomplete' : ''].filter(Boolean).join(' ');
   return ebayTitle(t);
 }
 function ebayDesc(b){
@@ -270,9 +271,10 @@ function ebayDesc(b){
     if(b.size) parts.push('<p>Size: ' + escHtml(b.size) + '</p>');
   }
   if(b.isbn) parts.push('<p>' + (book ? 'ISBN: ' : 'Barcode: ') + b.isbn + '</p>');
+  if(b.cat === 'parts') parts.push('<p><b>Sold as-is for parts, or incomplete.</b>' + (b.notes ? ' Missing or not working: ' + escHtml(b.notes) + '.' : ' See the photos for what is included.') + '</p>');
   if(b.sanitized) parts.push('<p>Cleaned and sanitized' + (b.cleanMethod ? ': ' + CLEAN_METHODS[b.cleanMethod] : '') + (b.cleanedOn ? ' (' + b.cleanedOn + ')' : '') + '. It will be cleaned again before shipping.</p>');
   if(b.complete) parts.push('<p>All parts and pieces included.</p>');
-  if(b.notes) parts.push('<p>' + escHtml(b.notes) + '</p>');
+  if(b.notes && b.cat !== 'parts') parts.push('<p>' + escHtml(b.notes) + '</p>');
   parts.push(b.cond ? '<p>Condition: ' + CONDS[b.cond] + '. Please see the photos.</p>' : '<p>Please see the photos for condition.</p>');
   return parts.join('');
 }
@@ -283,7 +285,7 @@ function groupRow(group, sku, title, heading){
   const items = group.map(b => '<li>' + escHtml(itemTitle(b) || 'Untitled') + (b.isbn && (b.cat || 'book') === 'book' ? ' (ISBN ' + b.isbn + ')' : '') + (b.cond ? ' - ' + CONDS[b.cond] : '') + (b.sanitized ? ', cleaned and sanitized' : '') + '</li>').join('');
   const photos = group.map(b => publicPhoto(b.thumb)).filter(Boolean).slice(0, 12).join('|');
   const kinds = [...new Set(group.map(b => b.cat || 'book'))];
-  return ['Draft', sku, kinds.length === 1 ? EBAY_CAT[kinds[0]] : '', title, '', total ? total.toFixed(2) : '', '1', photos, 'USED',
+  return ['Draft', sku, kinds.length === 1 ? EBAY_CAT[kinds[0]] : '', title, '', total ? total.toFixed(2) : '', '1', photos, kinds.length === 1 && kinds[0] === 'parts' ? 'FOR_PARTS_OR_NOT_WORKING' : 'USED',
     '<p><b>' + escHtml(heading) + ':</b></p><ul>' + items + '</ul><p>Please see the photos.</p>', 'FixedPrice'];
 }
 function ebayDrafts(){
@@ -295,7 +297,7 @@ function ebayDrafts(){
     if(b.pile !== 'sell' || b.set || b.sold) continue;
     const p = priceNum(b.price);
     out.push(['Draft', ((b.box ? b.box + ' ' : '') + (b.isbn || ebayTitle(b.title) || b.id)).slice(0, 50), EBAY_CAT[b.cat || 'book'],
-      itemTitle(b) || ((b.cat || 'book') === 'book' ? "Children's book" : 'Item'), '', p ? p.toFixed(2) : '', '1', publicPhoto(b.thumb), 'USED', ebayDesc(b), 'FixedPrice']);
+      itemTitle(b) || ((b.cat || 'book') === 'book' ? "Children's book" : 'Item'), '', p ? p.toFixed(2) : '', '1', publicPhoto(b.thumb), ebayCond(b), ebayDesc(b), 'FixedPrice']);
   }
   for(const group of Object.values(sets)){
     const name = group[0].set;
