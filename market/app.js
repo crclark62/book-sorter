@@ -7,6 +7,7 @@ const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const CFG = LOCAL ? {url: location.origin, key: 'local-test-key'} : LIVE;
 const sb = supabase.createClient(CFG.url, CFG.key, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true}});
 
+const FREE_NOTE = "Free during the beta: there are no fees, and buyers and sellers pay each other directly. In the future, Clean Hands-Down plans to hold payments until the buyer gets the item and is happy, with a membership fee and selling fees that are lower for sellers with good ratings. Beta testers will be told well ahead of time, and nothing will ever be charged unless you agree to it first.";
 const KINDS = {book:'Book', toy:'Toy or game', clothing:'Clothing', baby:'Baby & kids gear', home:'Household', parts:'Parts & incomplete', other:'Other'};
 const CONDS = {likenew:'Like new', verygood:'Very good', good:'Good', acceptable:'Acceptable', parts:'For parts / incomplete'};
 const CLEAN = {soap_disinfect:'Washed with soap and water, then disinfected', bleach:'Washed, then soaked in a diluted bleach solution and rinsed',
@@ -204,6 +205,7 @@ route(/^\/login$/, () => {
   <h2>Welcome to the Clean Hands-Down beta</h2>
   <p>Buy and sell clean, honest used kids' things with other beta testers. Joining needs an invite code.</p>
   <p class="sub">On a phone? After you sign in, <a href="install.html">install it as an app</a> to scan barcodes.</p>
+  <div class="note"><b>Free during the beta.</b> ${esc(FREE_NOTE.replace(/^Free during the beta: /, ''))}</div>
   <div class="row" style="align-items:stretch">
     <form class="box" id="inForm" style="flex:1 1 300px">
       <h3 style="margin-top:0">Sign in</h3>
@@ -256,6 +258,7 @@ route(/^\/$/, async () => {
   const q = JSON.parse(sessionStorage.getItem('chd-filters') || '{}');
   V().innerHTML = `
   <h2>Shop</h2>
+  <p class="sub" style="margin-top:-6px">Free during the beta. You pay the seller directly. <a href="terms.html#fees" target="_blank">About future fees</a></p>
   <div class="filters">
     <div style="display:flex;gap:8px;flex:2 1 280px"><input id="fText" class="field" type="search" placeholder="Search, like stroller or 3T" value="${esc(q.text||'')}" aria-label="Search">
       <button type="button" id="fScan" class="ghost" style="flex:none" aria-label="Scan a barcode or QR code">Scan</button></div>
@@ -788,6 +791,7 @@ route(/^\/me$/, async () => {
       <label for="rWhy">Why they'd be good (optional)</label><input id="rWhy" class="field" maxlength="500" placeholder="Like: has a lot of baby gear to sell">
       <div class="msg" id="rMsg" role="status"></div><p><button type="submit">Send recommendation</button></p>
       <div id="myRefs"></div></form>
+    <div class="box"><h3 style="margin-top:0">Fees</h3><p style="margin:0">${esc(FREE_NOTE)}</p></div>
     <div class="box" id="installBox"><h3 style="margin-top:0">Put the app on your phone</h3>
       <p style="margin-top:0">Installing puts a Clean Hands-Down icon on your home screen and makes the barcode scanner work full screen.</p>
       <p><button type="button" id="installBtn" class="hide">Install the app</button> <a class="btn ghost" href="install.html" target="_blank">Step-by-step instructions</a></p></div>
@@ -849,7 +853,7 @@ It's a place to buy and sell used kids' things (books, toys, clothes, baby gear,
 
 How it works during the beta:
 - It's invite-only, so you'll only be buying from and selling to other testers.
-- You pay the seller directly (PayPal, Venmo, or cash at pickup). No money goes through the site.
+- It's free during the beta. You pay the seller directly (PayPal, Venmo, or cash at pickup), and no money goes through the site. Later on, the site plans to hold payments until buyers are happy and to add fees, but testers will be told well ahead of time and nothing is charged without agreeing first.
 - Pick up locally or have it shipped. The seller chooses which they offer.
 - Tap "Suggest a change" on any page to tell me what to fix or add. Every idea gets read.
 
