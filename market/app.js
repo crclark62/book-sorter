@@ -62,6 +62,60 @@ function shrink(file){
   });
 }
 
+// ---------- barcode lookups (free: Open Library for books, Open Products Facts for other things) ----------
+async function getJson(url){
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+  try{ const r = await fetch(url, {signal: ctl.signal}); if(!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally{ clearTimeout(t); }
+}
+const isBookCode = c => /^97[89]\d{10}$/.test(c);
+function cleanCode(t){
+  let c = String(t || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+  if(c.length === 12 && /^\d+$/.test(c)) return c;          // UPC-A
+  if(c.length === 13 || c.length === 8) return c;            // EAN-13 / ISBN-13 / EAN-8
+  if(c.length === 10 && /^\d{9}[\dX]$/.test(c)){             // old ISBN-10 -> ISBN-13
+    const b = '978' + c.slice(0, 9); let sum = 0;
+    for(let i = 0; i < 12; i++) sum += (+b[i]) * (i % 2 ? 3 : 1);
+    return b + ((10 - sum % 10) % 10);
+  }
+  return '';
+}
+async function lookupCode(code){
+  if(isBookCode(code)){
+    try{
+      const d = (await getJson('https://openlibrary.org/api/books?bibkeys=ISBN:' + code + '&format=json&jscmd=data'))['ISBN:' + code];
+      if(d && d.title) return {kind: 'book', title: d.title + (d.authors && d.authors[0] ? ' by ' + d.authors[0].name : ''), brand: (d.publishers && d.publishers[0] && d.publishers[0].name) || ''};
+    }catch(e){}
+    try{
+      const g = await getJson('https://www.googleapis.com/books/v1/volumes?q=isbn:' + code);
+      const v = g.items && g.items[0] && g.items[0].volumeInfo;
+      if(v && v.title) return {kind: 'book', title: v.title + (v.authors ? ' by ' + v.authors[0] : ''), brand: v.publisher || ''};
+    }catch(e){}
+    return {kind: 'book'};
+  }
+  for(const h of ['world.openproductsfacts.org', 'world.openfoodfacts.org', 'world.openbeautyfacts.org']){
+    try{
+      const d = await getJson('https://' + h + '/api/v2/product/' + code + '.json?fields=product_name,brands,generic_name');
+      if(d && d.status === 1 && d.product){
+        const t = (d.product.product_name || d.product.generic_name || '').trim();
+        if(t) return {title: t, brand: (d.product.brands || '').split(',')[0].trim(), food: h === 'world.openfoodfacts.org'};
+      }
+    }catch(e){}
+  }
+  return {};
+}
+// A QR code that points at a listing on this site opens it. Returns true if handled.
+function openQrLink(text){
+  const m = String(text).match(/book-sorter\/market\/?#\/item\/([0-9a-f-]{36})/i);
+  if(m){ location.hash = '#/item/' + m[1]; return true; }
+  return false;
+}
+function scanTrouble(r, msgId){
+  if(r && r.error === 'blocked') say(msgId, 'The camera is blocked for this site. Tap the lock or settings icon left of the web address, then Permissions, then allow Camera, and try again. The install page has pictures of this.');
+  else if(r && r.error === 'nocamera') say(msgId, "Couldn't start the camera. Try Take a photo instead, or type the barcode numbers.");
+  else if(r && r.error === 'nothing') say(msgId, "Couldn't read a code in that photo. Get closer, hold steady, and make sure the lines are sharp and well lit.");
+}
+
 // ---------- seller scores ----------
 async function scores(ids){
   const need = [...new Set(ids)].filter(i => i && !scoreCache[i]);
@@ -103,6 +157,7 @@ route(/^\/login$/, () => {
   ${shutOut ? '<div class="msg on bad">This account is no longer part of the beta. Contact the person who invited you.</div>' : ''}
   <h2>Welcome to the Clean Hand-Downs beta</h2>
   <p>Buy and sell clean, honest used kids' things with other beta testers. Joining needs an invite code.</p>
+  <p class="sub">On a phone? After you sign in, <a href="install.html">install it as an app</a> to scan barcodes.</p>
   <div class="row" style="align-items:stretch">
     <form class="box" id="inForm" style="flex:1 1 300px">
       <h3 style="margin-top:0">Sign in</h3>
@@ -156,11 +211,13 @@ route(/^\/$/, async () => {
   V().innerHTML = `
   <h2>Shop</h2>
   <div class="filters">
-    <input id="fText" class="field" type="search" placeholder="Search, like stroller or 3T" value="${esc(q.text||'')}" aria-label="Search">
+    <div style="display:flex;gap:8px;flex:2 1 280px"><input id="fText" class="field" type="search" placeholder="Search, like stroller or 3T" value="${esc(q.text||'')}" aria-label="Search">
+      <button type="button" id="fScan" class="ghost" style="flex:none" aria-label="Scan a barcode or QR code">Scan</button></div>
     <select id="fKind" class="field" aria-label="Kind of item"><option value="">Every kind of item</option>${Object.entries(KINDS).map(([k,v]) => `<option value="${k}" ${q.kind===k?'selected':''}>${esc(v)}</option>`).join('')}</select>
     <input id="fTown" class="field" placeholder="Town" value="${esc(q.town||'')}" aria-label="Town">
     <select id="fHow" class="field" aria-label="Pickup or shipping"><option value="">Pickup or shipping</option><option value="pickup" ${q.how==='pickup'?'selected':''}>Local pickup</option><option value="ships" ${q.how==='ships'?'selected':''}>Ships</option></select>
   </div>
+  <div class="msg" id="fMsg" role="status"></div>
   <div id="results" class="grid"></div>
   <p id="none" class="muted center hide">Nothing matches yet. Try fewer filters, or be the first to <a href="#/sell">list something</a>.</p>`;
   let t;
@@ -172,7 +229,8 @@ route(/^\/$/, async () => {
     if(f.kind) qb = qb.eq('kind', f.kind);
     if(f.how) qb = qb.eq(f.how, true);
     if(f.town) qb = qb.ilike('town', '%' + f.town.replace(/[%_,()]/g,'') + '%');
-    if(f.text){ const w = f.text.replace(/[%_,()]/g,' ').trim(); if(w) qb = qb.or(`title.ilike.%${w}%,brand.ilike.%${w}%,size.ilike.%${w}%,details.ilike.%${w}%`); }
+    if(f.text){ const w = f.text.replace(/[%_,()]/g,' ').trim(); const code = /^[0-9X]{8,14}$/i.test(w) ? cleanCode(w) : '';
+      if(w) qb = qb.or(`title.ilike.%${w}%,brand.ilike.%${w}%,size.ilike.%${w}%,details.ilike.%${w}%` + (code ? `,barcode.eq.${code}` : '')); }
     const {data, error} = await qb;
     if(error) throw error;
     await scores(data.map(d => d.seller_id));
@@ -192,6 +250,16 @@ route(/^\/$/, async () => {
     $('none').classList.toggle('hide', data.length > 0);
   };
   ['fKind','fHow'].forEach(id => $(id).onchange = run);
+  $('fScan').onclick = async () => {
+    $('fMsg').className = 'msg';
+    const r = await scanCode('Scan a barcode to find that item, or a Clean Hand-Downs QR label');
+    if(!r) return; if(r.error) return scanTrouble(r, 'fMsg');
+    if(openQrLink(r.text)) return;
+    const code = cleanCode(r.text);
+    if(!code) return say('fMsg', "That QR code isn't a Clean Hand-Downs label.");
+    $('fText').value = code; await run();
+    if(!$('results').children.length) say('fMsg', 'Nobody is selling that exact item yet. Try searching by its name.');
+  };
   ['fText','fTown'].forEach(id => $(id).oninput = () => { clearTimeout(t); t = setTimeout(run, 350); });
   await run();
 });
@@ -236,13 +304,22 @@ route(/^\/item\/([0-9a-f-]{36})$/, async id => {
     const {data: msgs} = await sb.from('messages').select('from_id, from:profiles!messages_from_id_fkey(name)').eq('listing_id', id).eq('to_id', me.id);
     const askers = [...new Map((msgs||[]).map(m => [m.from_id, m.from?.name || 'Someone'])).entries()];
     act.innerHTML = it.status === 'sold' ? `<div class="note">Sold ${esc(day(it.sold_at))}. The buyer can now rate you.</div>` : `
-      <div class="row"><a class="btn" href="#/sell/${esc(id)}">Change it</a>
+      <div class="row"><a class="btn" href="#/sell/${esc(id)}">Change it</a><button class="ghost" id="qrLabel">Print QR label</button>
       ${it.status === 'active' ? '<button class="ghost" id="pend">Mark sale pending</button>' : it.status === 'pending' ? '<button class="ghost" id="unpend">Back on sale</button>' : '<button class="ghost" id="unpend">Put it back on sale</button>'}
       ${it.status !== 'removed' ? '<button class="ghost" id="remove">Take it down</button>' : ''}</div>
       <div class="box"><h3 style="margin-top:0">Sold it?</h3>
       ${askers.length ? `<label for="buyer">Who bought it?</label><select id="buyer" class="field">${askers.map(([i,n]) => `<option value="${esc(i)}">${esc(n)}</option>`).join('')}</select>
         <p><button id="sold">Mark sold to them</button></p><p class="sub">They'll be asked to rate how clean and honest it was.</p>` : '<p class="sub">When someone messages you about this item, you can mark it sold to them here.</p>'}
       <div class="msg" id="actMsg" role="status"></div></div>`;
+    if($('qrLabel')) $('qrLabel').onclick = () => {
+      const link = SITE_LINK + '#/item/' + id;
+      const w = open('', '_blank');
+      if(!w) return say('actMsg', 'Allow pop-ups for this site to print a label.');
+      w.document.write(`<!DOCTYPE html><title>Label</title><style>body{font:16px system-ui,sans-serif;margin:20px}.l{display:inline-block;border:2px dashed #999;border-radius:10px;padding:12px 16px;text-align:center;width:260px}b{display:block;font-size:18px;margin:6px 0 2px}@media print{button{display:none}}</style>
+        <button onclick="print()">Print</button><p>Stick this on the item or its box. Testers can scan it with the Scan button in the Shop.</p>
+        <div class="l">${qrSvg(link, 200)}<b>${esc(it.title)}</b>${money(it.price)} · Clean Hand-Downs</div>`);
+      w.document.close();
+    };
     const setStatus = async st => { const {error} = await sb.from('listings').update({status: st}).eq('id', id); if(error) return say('actMsg', nice(error)); go(); };
     if($('pend')) $('pend').onclick = () => setStatus('pending');
     if($('unpend')) $('unpend').onclick = () => setStatus('active');
@@ -288,6 +365,9 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
   V().innerHTML = `
   <h2>${id ? 'Change your listing' : 'Sell something'}</h2>
   <form id="sf" novalidate>
+    ${id ? '' : `<button type="button" id="sScan" style="width:100%;min-height:72px;font-size:22px">Scan its barcode</button>
+    <p class="sub" style="margin:6px 0 0">Books and many toys fill in by themselves. No barcode? Just type it in below.</p>
+    <div class="msg" id="scanMsg" role="status"></div>`}
     <label>What is it?</label>
     <div class="kinds" id="kinds">${Object.entries(KINDS).map(([k,v]) => `<button type="button" data-k="${k}" aria-pressed="${k===it.kind}">${esc(v)}</button>`).join('')}</div>
     <div class="note warn hide" id="partsNote">Parts &amp; incomplete: say exactly what's missing or broken. Never sell baby gear or nursery furniture that is broken or missing parts, even for parts.</div>
@@ -335,6 +415,22 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
   $('sShip').onchange = sync;
   $('sClean').onchange = () => { if($('sClean').value && !$('sCleanOn').value) $('sCleanOn').value = today(); if(!$('sClean').value) $('sCleanOn').value = ''; };
   sync();
+  if($('sScan')) $('sScan').onclick = async () => {
+    $('scanMsg').className = 'msg';
+    const r = await scanCode("Point at the item's barcode (on books it's on the back)");
+    if(!r) return; if(r.error) return scanTrouble(r, 'scanMsg');
+    if(openQrLink(r.text)) return;
+    const code = cleanCode(r.text);
+    if(!code) return say('scanMsg', "That isn't a product barcode. Try the barcode with numbers under it.");
+    $('sCode').value = code; say('scanMsg', 'Got ' + code + '. Looking it up…', true);
+    const info = await lookupCode(code);
+    if(info.kind === 'book'){ kind = 'book'; sync(); }
+    if(info.title && !$('sTitle').value.trim()) $('sTitle').value = info.title.slice(0, 120);
+    if(info.brand && !$('sBrand').value.trim()) $('sBrand').value = info.brand.slice(0, 60);
+    sync();
+    if(info.food) say('scanMsg', "That barcode is a food product. Food can't be sold on Clean Hand-Downs.");
+    else say('scanMsg', info.title ? 'Found it. Check the name, then add photos and a price.' : "Saved the barcode, but couldn't find a name for it. Type the name below.", true);
+  };
   const drawPics = async () => {
     const urls = await photoUrls(photos);
     $('pics').innerHTML = photos.map((p,i) => `<div class="p"><img src="${esc(urls[i])}" alt="Photo ${i+1}"><button type="button" data-i="${i}" aria-label="Remove photo ${i+1}">×</button></div>`).join('');
@@ -511,6 +607,16 @@ route(/^\/me$/, async () => {
       <label for="pPay">How you take payment (shown on your listings)</label><input id="pPay" class="field" maxlength="120" value="${esc(p.pay_note)}" placeholder="Like PayPal, Venmo or cash at pickup">
       <div class="msg" id="pMsg" role="status"></div><p><button type="submit">Save</button></p>
     </form>
+    <form id="refForm" class="box"><h3 style="margin-top:0">Recommend a tester</h3>
+      <p class="sub" style="margin-top:0">Know someone who'd buy or sell kids' things? Recommend them and Craig can send them an invite.</p>
+      <label for="rName">Their name</label><input id="rName" class="field" maxlength="60" required>
+      <label for="rContact">Their email (or phone)</label><input id="rContact" class="field" maxlength="120" placeholder="So the invite can reach them">
+      <label for="rWhy">Why they'd be good (optional)</label><input id="rWhy" class="field" maxlength="500" placeholder="Like: has a lot of baby gear to sell">
+      <div class="msg" id="rMsg" role="status"></div><p><button type="submit">Send recommendation</button></p>
+      <div id="myRefs"></div></form>
+    <div class="box" id="installBox"><h3 style="margin-top:0">Put the app on your phone</h3>
+      <p style="margin-top:0">Installing puts a Clean Hand-Downs icon on your home screen and makes the barcode scanner work full screen.</p>
+      <p><button type="button" id="installBtn" class="hide">Install the app</button> <a class="btn ghost" href="install.html" target="_blank">Step-by-step instructions</a></p></div>
     <form id="pwf" class="box"><h3 style="margin-top:0">Change password</h3>
       <label for="pPw">New password (8 or more characters)</label><input id="pPw" class="field" type="password" autocomplete="new-password" minlength="8">
       <div class="msg" id="pwMsg" role="status"></div><p><button type="submit" class="ghost">Change password</button></p></form>
@@ -530,17 +636,31 @@ route(/^\/me$/, async () => {
     $('pPw').value = '';
     say('pwMsg', error ? nice(error) : 'Password changed.', !error);
   };
+  const drawRefs = async () => {
+    const {data} = await sb.from('referrals').select('name,status,created_at').eq('by_id', me.id).order('created_at', {ascending:false});
+    $('myRefs').innerHTML = data && data.length ? `<h3>Your recommendations</h3><ul class="list">${data.map(r => `<li><div class="grow">${esc(r.name)} <span class="sub">${esc(day(r.created_at))}</span></div><span class="sub">${r.status === 'invited' ? 'Invited' : r.status === 'declined' ? 'Not this time' : 'Waiting'}</span></li>`).join('')}</ul>` : '';
+  };
+  drawRefs();
+  $('refForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const name = $('rName').value.trim(); if(!name) return say('rMsg', 'Type their name.');
+    const {error} = await sb.from('referrals').insert({by_id: me.id, name, contact: $('rContact').value.trim(), why: $('rWhy').value.trim()});
+    if(error) return say('rMsg', nice(error));
+    $('rName').value = $('rContact').value = $('rWhy').value = '';
+    say('rMsg', 'Thanks! Craig will see your recommendation.', true); drawRefs();
+  };
+  showInstall();
   $('out').onclick = async () => { await sb.auth.signOut(); me = null; showNav(); location.hash = '#/login'; };
 });
 
 // ---------- admin ----------
 const SITE_LINK = 'https://crclark62.github.io/book-sorter/market/';
-function inviteMail(code, note){
+function inviteMail(code, note, to, recommendedBy){
   const first = (note || '').trim().split(/\s+/)[0] || 'there';
   const subject = "You're invited: Clean Hand-Downs beta (buy & sell clean kids' stuff)";
   const body = `Hi ${first},
 
-I'm testing a new website and app called Clean Hand-Downs, and I'd love for you to be one of a small group of beta testers.
+I'm testing a new website and app called Clean Hand-Downs, and I'd love for you to be one of a small group of beta testers.${recommendedBy ? ` ${recommendedBy} recommended you.` : ''}
 
 It's a place to buy and sell used kids' things (books, toys, clothes, baby gear, household items, and even parts or incomplete sets) with one big difference: sellers say how and when each item was cleaned, and buyers rate every sale on whether it arrived clean and was honestly described. Sellers with great ratings earn a "Clean & Honest" badge.
 
@@ -556,6 +676,8 @@ To join:
 3. Fill in your first name, town, email, and a password.
 4. Open the confirmation email and tap the link.
 
+To put it on your phone as an app (with a barcode scanner for listing things fast), follow the steps here: ${SITE_LINK}install.html
+
 Your code works once, so please don't share it. If someone else wants in, tell me and I'll send them their own.
 
 A few safety rules: only list things that are clean, complete, and not recalled; never sell broken or incomplete baby gear; meet somewhere public for pickups; and never send card or bank numbers in messages.
@@ -563,15 +685,17 @@ A few safety rules: only list things that are clean, complete, and not recalled;
 Thanks for helping me test it!
 
 ${me.profile.name}`;
-  return {subject, body, href: 'mailto:?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body)};
+  const addr = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to || '') ? encodeURIComponent(to.trim()) : '';
+  return {subject, body, href: 'mailto:' + addr + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body)};
 }
 route(/^\/admin$/, async () => {
   if(!me.profile.is_admin){ location.hash = '#/'; return; }
-  const [{data: inv}, {data: reps}, {data: ideas}, {data: people}] = await Promise.all([
+  const [{data: inv}, {data: reps}, {data: ideas}, {data: people}, {data: refs}] = await Promise.all([
     sb.from('invites').select('*').order('created_at', {ascending:false}),
     sb.from('reports').select('*, listing:listings(id,title,status), who:profiles!reports_reporter_id_fkey(name)').eq('resolved', false).order('created_at', {ascending:false}),
     sb.from('suggestions').select('*, who:profiles!suggestions_user_id_fkey(name)').order('created_at', {ascending:false}),
-    sb.from('profiles').select('id,name,town,is_admin,banned,created_at').order('created_at')]);
+    sb.from('profiles').select('id,name,town,is_admin,banned,created_at').order('created_at'),
+    sb.from('referrals').select('*').order('created_at', {ascending:false})]);
   const names = Object.fromEntries((people||[]).map(p => [p.id, p.name]));
   V().innerHTML = `<h2>Admin</h2>
   <div class="box"><h3 style="margin-top:0">Invite a tester</h3>
@@ -583,6 +707,12 @@ route(/^\/admin$/, async () => {
       ${i.used_by ? '' : `<a class="btn small" style="min-height:40px;padding:6px 12px;font-size:16px" href="${esc(inviteMail(i.code, i.note).href)}">Email it</a>
         <button class="ghost small copyInv" data-c="${esc(i.code)}" data-n="${esc(i.note)}">Copy</button>
         <button class="ghost small delInv" data-c="${esc(i.code)}">Cancel</button>`}</li>`).join('')}</ul></div>
+  <div class="box"><h3 style="margin-top:0">Recommended by testers (${(refs||[]).filter(r => r.status === 'new').length} waiting)</h3>
+    ${refs?.length ? `<ul class="list">${refs.map(r => `<li><div class="grow"><b>${esc(r.name)}</b> <span class="sub">${esc(r.contact)}</span>
+      <div class="sub">recommended by ${esc(names[r.by_id] || 'a tester')} · ${esc(day(r.created_at))}</div>${r.why ? `<div>${esc(r.why)}</div>` : ''}</div>
+      ${r.status === 'new' ? `<button class="small refInvite" data-r="${r.id}">Invite them</button><button class="ghost small refNo" data-r="${r.id}">Not now</button>`
+        : r.status === 'invited' ? `<span class="sub">Invited${r.invite_code ? ' · code ' + esc(r.invite_code) : ''}</span>${r.invite_code && !(inv||[]).find(i => i.code === r.invite_code)?.used_by ? ` <a class="btn small" style="min-height:40px;padding:6px 12px;font-size:16px" href="${esc(inviteMail(r.invite_code, r.name, r.contact, names[r.by_id]).href)}">Email again</a>` : ''}`
+        : '<span class="sub">Not now</span>'}</li>`).join('')}</ul>` : '<p class="muted">No recommendations yet. Testers can recommend people on their Me page.</p>'}</div>
   <div class="box"><h3 style="margin-top:0">Safety reports (${reps?.length || 0} open)</h3>
     ${reps?.length ? `<ul class="list">${reps.map(r => `<li><div class="grow"><b>${esc(REPORT[r.reason])}</b>: ${r.listing ? `<a href="#/item/${esc(r.listing.id)}">${esc(r.listing.title)}</a>` : 'item gone'}
       <div class="sub">from ${esc(r.who?.name)} · ${esc(day(r.created_at))}</div>${r.note ? `<div>${esc(r.note)}</div>` : ''}</div>
@@ -612,6 +742,15 @@ route(/^\/admin$/, async () => {
     catch(e){ prompt('Copy this invite:', m.body); }
     setTimeout(() => b.textContent = 'Copy', 1500);
   });
+  document.querySelectorAll('.refInvite').forEach(b => b.onclick = async () => {
+    const r = refs.find(x => String(x.id) === b.dataset.r);
+    const {data, error} = await sb.from('invites').insert({note: r.name, made_by: me.id}).select('code').single();
+    if(error) return say('invMsg', nice(error));
+    await sb.from('referrals').update({status: 'invited', invite_code: data.code}).eq('id', r.id);
+    location.href = inviteMail(data.code, r.name, r.contact, names[r.by_id]).href;
+    setTimeout(go, 800);
+  });
+  document.querySelectorAll('.refNo').forEach(b => b.onclick = async () => { await sb.from('referrals').update({status: 'declined'}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.delInv').forEach(b => b.onclick = async () => { await sb.from('invites').delete().eq('code', b.dataset.c).is('used_by', null); go(); });
   document.querySelectorAll('.resolve').forEach(b => b.onclick = async () => { await sb.from('reports').update({resolved: true}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.takeDown').forEach(b => b.onclick = async () => {
@@ -624,6 +763,18 @@ route(/^\/admin$/, async () => {
   });
   document.querySelectorAll('.ban').forEach(b => b.onclick = async () => { await sb.rpc('admin_set_banned', {p_user: b.dataset.u, p_banned: b.dataset.b === '1'}); go(); });
 });
+
+// ---------- install as an app ----------
+let installEvent = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; showInstall(); });
+addEventListener('appinstalled', () => { installEvent = null; showInstall(); });
+function showInstall(){
+  const b = $('installBtn'); if(!b) return;
+  const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if($('installBox')) $('installBox').classList.toggle('hide', !!installed);
+  b.classList.toggle('hide', !installEvent);
+  b.onclick = async () => { if(!installEvent) return; installEvent.prompt(); await installEvent.userChoice.catch(() => {}); installEvent = null; showInstall(); };
+}
 
 // ---------- start ----------
 function showNav(){

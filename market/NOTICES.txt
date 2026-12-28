@@ -1,0 +1,10 @@
+Clean Hand-Downs beta uses these open-source libraries:
+
+- supabase-js (MIT License) - https://github.com/supabase/supabase-js
+- ZXing for JavaScript, @zxing/library 0.21.3 (Apache License 2.0) - https://github.com/zxing-js/library
+  Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+- qrcode-generator 1.4.4 by Kazuhiko Arase (MIT License) - https://github.com/kazuhikoarase/qrcode-generator
+  "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
+Book lookups: Open Library (openlibrary.org) and Google Books.
+Product lookups: Open Products Facts, Open Food Facts and Open Beauty Facts (Open Database License).
