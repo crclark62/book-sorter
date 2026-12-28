@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Clean Hand-Downs</title>
+<title>Clean Hands-Down</title>
 <meta name="theme-color" content="#1f4fd1">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -191,7 +191,7 @@ body.pc .card .top .thumb{width:150px;height:200px}
 </head>
 <body>
 <header><div class="wrap">
-  <h1>Clean Hand-Downs</h1>
+  <h1>Clean Hands-Down</h1>
   <p id="totals">Scan a book to get started.</p>
 </div></header>
 
@@ -1059,7 +1059,7 @@ $('restoreFile').onchange = async e => {
     const n = await BookStore.restoreBackup(txt, had ? 'merge' : 'replace');
     $('backupNote').textContent = 'Loaded ' + n + ' book' + (n === 1 ? '' : 's') + ' from the backup' + (had ? ' (added to the books already here).' : '.');
     await refresh();
-  }catch(err){ $('backupNote').textContent = "That file isn't a Clean Hand-Downs backup."; }
+  }catch(err){ $('backupNote').textContent = "That file isn't a Clean Hands-Down backup."; }
 };
 const money = n => '$' + n.toFixed(2);
 function renderTrash(){

@@ -1,4 +1,4 @@
-Clean Hand-Downs uses the following open-source software.
+Clean Hands-Down uses the following open-source software.
 
 ZXing for JavaScript (@zxing/library 0.21.3) - barcode reading
 https://github.com/zxing-js/library
