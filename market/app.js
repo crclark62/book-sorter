@@ -487,7 +487,8 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     <label class="chk"><input type="checkbox" id="sPick" ${it.pickup?'checked':''}><span>Local pickup (meet somewhere public)</span></label>
     <div class="row"><label for="sTown" style="flex:2 1 200px">Pickup town<input id="sTown" class="field" maxlength="60" value="${esc(it.town||'')}"></label></div>
     <label class="chk"><input type="checkbox" id="sShip" ${it.ships?'checked':''}><span>I'll ship it</span></label>
-    <div id="shipBox"><label for="sShipPrice">Shipping price ($)</label><input id="sShipPrice" class="field" inputmode="decimal" value="${it.ship_price != null ? esc(Number(it.ship_price).toFixed(2)) : ''}" style="max-width:12em"></div>
+    <div id="shipBox"><label for="sShipPrice">Shipping price ($)</label><input id="sShipPrice" class="field" inputmode="decimal" value="${it.ship_price != null ? esc(Number(it.ship_price).toFixed(2)) : ''}" style="max-width:12em">
+      <details class="guide" id="shipCalcBox"><summary>📦 Shipping calculator: what will it cost?</summary>${shipCalcHtml('sc')}</details></div>
     <h3>Photos (up to 8)</h3>
     <div class="pics" id="pics"></div>
     <label class="btn ghost" for="sPhotos" style="display:inline-flex;margin:0">Add photos</label>
@@ -496,6 +497,7 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     <p class="row"><button type="submit" id="sSave">${id ? 'Save changes' : 'List it'}</button>${id ? `<a class="btn ghost" href="#/item/${esc(id)}">Cancel</a>` : ''}</p>
   </form>`;
   let kind = it.kind;
+  let shipDraw = null;
   // recall check state: which name/brand it was run for, what was found, and what the seller said
   const sigNow = () => ($('sTitle').value.trim() + '|' + $('sBrand').value.trim()).toLowerCase();
   let rc = {sig: it.recall_status && it.recall_status !== 'unchecked' ? ((it.title || '') + '|' + (it.brand || '')).toLowerCase() : null,
@@ -547,6 +549,7 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
   const sync = () => {
     document.querySelectorAll('#kinds button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === kind)));
     $('partsNote').classList.toggle('hide', kind !== 'parts');
+    if(shipDraw) shipDraw();
     if($('cleanGuide').dataset.k !== kind){ $('cleanGuide').dataset.k = kind; $('cleanGuide').innerHTML = cleanGuideHtml(kind, false); }
     $('babyNote').classList.toggle('hide', kind !== 'baby');
     $('missBox').classList.toggle('hide', kind !== 'parts');
@@ -563,6 +566,7 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
   $('sShip').onchange = sync;
   $('sClean').onchange = () => { if($('sClean').value && !$('sCleanOn').value) $('sCleanOn').value = today(); if(!$('sClean').value) $('sCleanOn').value = ''; };
   sync(); drawRecall();
+  shipDraw = bindShipCalc('sc', {kind: () => kind, onUse: p => { $('sShipPrice').value = p; say('sMsg', 'Shipping price set to $' + p + '.', true); }});
   if($('sScan')) $('sScan').onclick = async () => {
     $('scanMsg').className = 'msg';
     const r = await scanCode("Point at the item's barcode (on books it's on the back)");
@@ -841,7 +845,7 @@ route(/^\/me$/, async () => {
       <div class="msg" id="pwMsg" role="status"></div><p><button type="submit" class="ghost">Change password</button></p></form>
     <p class="sub">Signed in as ${esc(me.email)}</p>
     <div class="box" id="blockBox"></div>
-    <p><button class="ghost" id="out">Sign out</button> <a href="terms.html" target="_blank">Beta rules</a> · <a href="safety.html" target="_blank">Buying &amp; selling safely</a> · <a href="cleaning.html" target="_blank">Cleaning guide</a></p>`;
+    <p><button class="ghost" id="out">Sign out</button> <a href="terms.html" target="_blank">Beta rules</a> · <a href="safety.html" target="_blank">Buying &amp; selling safely</a> · <a href="cleaning.html" target="_blank">Cleaning guide</a> · <a href="shipping.html" target="_blank">Shipping calculator</a></p>`;
   (async () => {
     const ids = [...me.blocked];
     const {data: ppl} = ids.length ? await sb.from('profiles').select('id,name').in('id', ids) : {data: []};

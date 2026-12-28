@@ -104,6 +104,11 @@ header h1 a{display:inline-flex;align-items:center}
 .perks{border-left:10px solid #ffcf33}
 .perks li{margin:5px 0}
 .built li{align-items:flex-start}
+.shipcalc{background:var(--card);border:3px solid var(--line);border-radius:14px;padding:4px 14px 12px;margin:10px 0}
+.shiptable{width:100%;border-collapse:collapse;margin-top:8px;font-size:17px}
+.shiptable th,.shiptable td{border-bottom:2px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+.shiptable td.p{font-weight:800;white-space:nowrap}
+.shiptable tr.best td{background:light-dark(#e2f3e8,#123824)}
 .status{font-weight:800}.status.sold{color:var(--green)}.status.pending{color:#b07b00}.status.removed{color:var(--soft)}
 </style>
 </head>
@@ -132,6 +137,8 @@ header h1 a{display:inline-flex;align-items:center}
 </dialog>
 <script src="art.js"></script>
 <script src="guide.js"></script>
+<script src="zip3.js"></script>
+<script src="shipping.js"></script>
 <script src="supabase.js"></script>
 <script src="zxing.min.js"></script>
 <script src="qrcode.js"></script>

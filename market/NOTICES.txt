@@ -8,3 +8,7 @@ Clean Hands-Down beta uses these open-source libraries:
 
 Book lookups: Open Library (openlibrary.org) and Google Books.
 Product lookups: Open Products Facts, Open Food Facts and Open Beauty Facts (Open Database License).
+- us-zips 2022.9.1 by Blake Knight (MIT License) - https://github.com/blakek/us-zips
+  ZIP code locations, averaged into ZIP3 areas, used only to estimate USPS shipping zones.
+
+Shipping prices: USPS Notice 123 price list (retail prices), from pe.usps.com.
