@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Clean Hand-Downs — Beta</title>
+<meta name="description" content="Invite-only beta of Clean Hand-Downs: buy and sell clean, honest used kids' things.">
+<meta name="theme-color" content="#ffcf33">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e1a33);--ink:light-dark(#0d1f45,#f3f5fb);--soft:light-dark(#4a5878,#b9c3da);
+--line:light-dark(#c9d1e3,#33456e);--card:light-dark(#f2f5fb,#162547);
+--blue:#1f4fd1;--sun:#ffcf33;--red:#d9452b;--green:#1d7a46}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:19px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--sun);color:#0d1f45;padding:12px max(4vw,14px);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:24px;margin:0;flex:1 1 auto}
+header h1 a{color:inherit;text-decoration:none}
+.beta{font-size:13px;background:#0d1f45;color:var(--sun);border-radius:6px;padding:2px 7px;vertical-align:middle;margin-left:6px}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav a{color:#0d1f45;text-decoration:none;font-weight:700;padding:8px 12px;border-radius:10px;font-size:17px}
+nav a.on{background:#0d1f45;color:var(--sun)}
+nav a .dot{display:inline-block;min-width:20px;padding:0 5px;border-radius:10px;background:var(--red);color:#fff;font-size:13px;text-align:center;margin-left:4px}
+main{max-width:1080px;margin:0 auto;padding:18px max(4vw,14px) 120px}
+h2{font-size:26px;margin:8px 0 14px}h3{font-size:21px;margin:18px 0 8px}
+a{color:var(--blue)}
+button,.btn{font:inherit;font-weight:700;min-height:52px;padding:10px 18px;border-radius:14px;border:3px solid transparent;background:var(--blue);color:#fff;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button.ghost,.btn.ghost{background:var(--card);color:var(--ink);border-color:var(--line)}
+button.bad{background:var(--red)}button.small{min-height:40px;padding:6px 12px;font-size:16px}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:4px solid var(--red);outline-offset:2px}
+label{display:block;font-weight:700;margin:14px 0 4px}
+.field{width:100%;min-height:52px;border:3px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg);color:var(--ink);font:inherit}
+textarea.field{min-height:96px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.row>*{flex:1 1 180px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:10px 0}.chk input{width:26px;height:26px;flex:none;margin-top:2px}
+.kinds{display:flex;flex-wrap:wrap;gap:8px}.kinds button{background:var(--card);color:var(--ink);border-color:var(--line);min-height:48px;font-size:17px}
+.kinds button[aria-pressed=true]{background:#0d1f45;color:var(--sun);border-color:#0d1f45}
+.note{padding:12px 14px;border-radius:12px;background:var(--card);border-left:8px solid var(--blue);margin:12px 0;font-size:17px}
+.note.warn{border-left-color:var(--red)}
+.msg{display:none;padding:12px 16px;border-radius:12px;margin:12px 0;font-weight:600}
+.msg.on{display:block}.msg.bad{background:light-dark(#fde3dd,#4a1d16);border-left:8px solid var(--red)}
+.msg.ok{background:light-dark(#e2f3e8,#123824);border-left:8px solid var(--green)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.card{background:var(--card);border:3px solid var(--line);border-radius:18px;overflow:hidden;color:inherit;text-decoration:none;display:flex;flex-direction:column}
+.card:hover{border-color:var(--blue)}
+.card .ph{aspect-ratio:1;background:var(--line);display:grid;place-items:center;color:var(--soft);font-size:15px;overflow:hidden}
+.card .ph img{width:100%;height:100%;object-fit:cover}
+.card .bd{padding:10px 12px 14px;display:flex;flex-direction:column;gap:3px}
+.price{font-size:22px;font-weight:800}
+.t{font-weight:700;line-height:1.25}
+.sub{color:var(--soft);font-size:15px}
+.tag{display:inline-block;font-size:13px;font-weight:700;border-radius:8px;padding:1px 8px;background:var(--bg);border:2px solid var(--line);margin-right:4px}
+.tag.parts{border-color:var(--red);color:var(--red)}
+.tag.clean{border-color:var(--green);color:var(--green)}
+.badge{display:inline-block;font-size:13px;font-weight:800;border-radius:8px;padding:1px 8px;background:var(--green);color:#fff}
+.filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}.filters>*{flex:1 1 170px}
+.detail{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px}
+@media (max-width:760px){.detail{grid-template-columns:1fr}}
+.gallery img.big{width:100%;aspect-ratio:1;object-fit:contain;background:var(--card);border-radius:16px;border:3px solid var(--line)}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.thumbs img{width:70px;height:70px;object-fit:cover;border-radius:10px;border:3px solid var(--line);cursor:pointer}
+.thumbs img.on{border-color:var(--blue)}
+.box{background:var(--card);border:3px solid var(--line);border-radius:16px;padding:14px 16px;margin:12px 0}
+dl.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0;font-size:17px}dl.facts dt{font-weight:700}dl.facts dd{margin:0}
+.thread{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.bubble{max-width:82%;padding:8px 12px;border-radius:14px;background:var(--card);border:2px solid var(--line);font-size:17px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bubble.me{align-self:flex-end;background:light-dark(#e3ebff,#1c2f63);border-color:var(--blue)}
+.bubble .when{display:block;font-size:12px;color:var(--soft)}
+.list{list-style:none;padding:0;margin:0}.list li{border-bottom:2px solid var(--line);padding:12px 2px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.list li .grow{flex:1 1 220px}
+.stars{display:flex;gap:6px}.stars button{min-height:46px;min-width:46px;padding:0;font-size:24px;background:var(--card);color:var(--ink);border-color:var(--line)}
+.stars button[aria-pressed=true]{background:var(--sun);color:#0d1f45;border-color:#c99a00}
+.pics{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.pics .p{position:relative}.pics img{width:90px;height:90px;object-fit:cover;border-radius:10px;border:3px solid var(--line)}
+.pics .p button{position:absolute;top:-8px;right:-8px;min-height:30px;width:30px;padding:0;border-radius:50%;background:var(--red);font-size:16px}
+#suggestBtn{position:fixed;right:14px;bottom:14px;z-index:5;box-shadow:0 4px 0 #0d1f45;background:var(--sun);color:#0d1f45}
+dialog{border:3px solid var(--line);border-radius:18px;max-width:520px;width:calc(100% - 28px);background:var(--bg);color:var(--ink);padding:18px}
+dialog::backdrop{background:rgb(0 0 0 / .45)}
+.hide{display:none!important}
+.center{text-align:center}.muted{color:var(--soft)}
+.status{font-weight:800}.status.sold{color:var(--green)}.status.pending{color:#b07b00}.status.removed{color:var(--soft)}
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="#/">Clean Hand-Downs<span class="beta">BETA</span></a></h1>
+  <nav id="nav" class="hide" aria-label="Main">
+    <a href="#/" data-nav="browse">Shop</a>
+    <a href="#/sell" data-nav="sell">Sell</a>
+    <a href="#/inbox" data-nav="inbox">Messages<span id="unread" class="dot hide"></span></a>
+    <a href="#/mine" data-nav="mine">My stuff</a>
+    <a href="#/ideas" data-nav="ideas">Ideas</a>
+    <a href="#/admin" data-nav="admin" id="adminLink" class="hide">Admin</a>
+    <a href="#/me" data-nav="me">Me</a>
+  </nav>
+</header>
+<main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
+<button id="suggestBtn" class="hide" type="button">Suggest a change</button>
+<dialog id="suggestDlg">
+  <h2>Suggest a change</h2>
+  <p class="muted" style="margin-top:0">What would make this better? Every idea is read.</p>
+  <label for="sgBody">Your idea</label>
+  <textarea id="sgBody" class="field" maxlength="2000"></textarea>
+  <div class="msg" id="sgMsg" role="status"></div>
+  <div class="row" style="margin-top:12px"><button id="sgSend" type="button">Send idea</button><button id="sgClose" class="ghost" type="button">Close</button></div>
+</dialog>
+<script src="supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
