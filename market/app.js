@@ -178,10 +178,13 @@ async function scores(ids){
   }
   return scoreCache;
 }
+const founderBadge = '<span class="badge founder" title="Joined during the beta">★ Founding Tester</span>';
+const ideaBadge = n => n ? `<span class="badge idea" title="Ideas from this tester that became part of the site">💡 ${n} idea${n > 1 ? 's' : ''} made it in</span>` : '';
+const badges = s => (s && s.founding ? ' ' + founderBadge : '') + (s && s.ideas_done ? ' ' + ideaBadge(s.ideas_done) : '');
 function sellerLine(s, name){
   if(!s) return esc(name || '');
   const r = s.ratings ? ` · ★ ${f1(s.clean_avg)} clean, ${f1(s.honest_avg)} honest (${s.ratings})` : ' · no ratings yet';
-  return `<a href="#/seller/${esc(s.seller_id)}">${esc(s.name)}</a>${s.clean_honest_badge ? ' <span class="badge">Clean &amp; Honest</span>' : ''}<span class="sub">${r}</span>`;
+  return `<a href="#/seller/${esc(s.seller_id)}">${esc(s.name)}</a>${s.clean_honest_badge ? ' <span class="badge">Clean &amp; Honest</span>' : ''}${badges(s)}<span class="sub">${r}</span>`;
 }
 
 // ---------- routing ----------
@@ -309,7 +312,7 @@ route(/^\/$/, async () => {
         <span class="sub">${[d.brand, d.size && 'Size ' + d.size].filter(Boolean).map(esc).join(' · ')}</span>
         <span><span class="tag ${d.kind === 'parts' ? 'parts' : ''}">${esc(KINDS[d.kind])}</span>${d.clean_method ? '<span class="tag clean">Cleaned</span>' : ''}${d.recall_status === 'remedied' ? '<span class="tag parts">Recall fixed</span>' : ''}${d.status === 'pending' ? '<span class="tag">Sale pending</span>' : ''}</span>
         <span class="sub">${esc(d.town)}${d.pickup ? ' · Pickup' : ''}${d.ships ? ' · Ships' : ''}</span>
-        <span class="sub">${esc(d.seller?.name || '')}${s?.clean_honest_badge ? ' <span class="badge">Clean &amp; Honest</span>' : ''}</span></div></a>`;
+        <span class="sub">${esc(d.seller?.name || '')}${s?.clean_honest_badge ? ' <span class="badge">Clean &amp; Honest</span>' : ''}${s?.founding ? ' <span class="badge founder" style="font-size:11px">★ Founder</span>' : ''}</span></div></a>`;
     }).join('');
     $('none').classList.toggle('hide', data.length > 0);
   };
@@ -728,7 +731,7 @@ route(/^\/mine$/, async () => {
   await scores([me.id]);
   const s = scoreCache[me.id];
   V().innerHTML = `<h2>My stuff</h2>
-    <div class="box"><b>Your seller record:</b> ${s ? `${s.sales} sold · ${s.ratings ? `★ ${f1(s.clean_avg)} clean, ${f1(s.honest_avg)} honest from ${s.ratings} rating${s.ratings>1?'s':''}` : 'no ratings yet'}${s.clean_honest_badge ? ' <span class="badge">Clean &amp; Honest</span>' : `<br><span class="sub">Earn the Clean &amp; Honest badge with 3 or more ratings averaging 4.5 stars or better for both.</span>`}` : ''}</div>
+    <div class="box"><b>Your seller record:</b>${badges(s)}<br>${s ? `${s.sales} sold · ${s.ratings ? `★ ${f1(s.clean_avg)} clean, ${f1(s.honest_avg)} honest from ${s.ratings} rating${s.ratings>1?'s':''}` : 'no ratings yet'}${s.clean_honest_badge ? ' <span class="badge">Clean &amp; Honest</span>' : `<br><span class="sub">Earn the Clean &amp; Honest badge with 3 or more ratings averaging 4.5 stars or better for both.</span>`}` : ''}</div>
     ${toRate.length ? `<h3>Rate what you bought</h3>${toRate.map(b => `<div class="box rate" data-id="${esc(b.id)}"><b>${esc(b.title)}</b> from ${esc(b.seller?.name)}
       <p style="margin:8px 0 2px">Did it arrive clean?</p><div class="stars" data-f="clean">${[1,2,3,4,5].map(n => `<button type="button" data-n="${n}" aria-pressed="false" aria-label="${n} star${n>1?'s':''}">★</button>`).join('')}</div>
       <p style="margin:8px 0 2px">Was it as described?</p><div class="stars" data-f="honest">${[1,2,3,4,5].map(n => `<button type="button" data-n="${n}" aria-pressed="false" aria-label="${n} star${n>1?'s':''}">★</button>`).join('')}</div>
@@ -763,7 +766,7 @@ route(/^\/seller\/([0-9a-f-]{36})$/, async sid => {
   const [{data: rv}, {data: ls}] = await Promise.all([
     sb.from('reviews').select('clean,honest,comment,created_at').eq('seller_id', sid).order('created_at', {ascending:false}).limit(50),
     sb.from('listings').select('id,title,price').eq('seller_id', sid).in('status', ['active','pending']).order('created_at', {ascending:false}).limit(40)]);
-  V().innerHTML = `<h2>${esc(s.name)} ${s.clean_honest_badge ? '<span class="badge">Clean &amp; Honest</span>' : ''}</h2>
+  V().innerHTML = `<h2>${esc(s.name)} ${s.clean_honest_badge ? '<span class="badge">Clean &amp; Honest</span>' : ''}${badges(s)}</h2>
     <p class="sub">${esc(s.town)} · ${s.sales} sold${s.ratings ? ` · ★ ${f1(s.clean_avg)} clean, ${f1(s.honest_avg)} as described, from ${s.ratings} rating${s.ratings>1?'s':''}` : ' · no ratings yet'}</p>
     ${sid !== me.id ? `<p><button type="button" class="ghost small" id="sReport">Report ${esc(s.name)}</button> <button type="button" class="ghost small" id="sBlock">${me.blocked.has(sid) ? 'Unblock' : 'Block'} ${esc(s.name)}</button></p>` : ''}
     <h3>Ratings</h3>${rv?.length ? `<ul class="list">${rv.map(r => `<li><div class="grow">Clean ${'★'.repeat(r.clean)}${'☆'.repeat(5-r.clean)} · As described ${'★'.repeat(r.honest)}${'☆'.repeat(5-r.honest)}<div class="sub">${esc(day(r.created_at))}</div>${r.comment ? `<div>${esc(r.comment)}</div>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">No ratings yet.</p>'}
@@ -772,14 +775,18 @@ route(/^\/seller\/([0-9a-f-]{36})$/, async sid => {
 });
 
 // ---------- ideas (beta suggestions) ----------
+const EARLY_ST = {coming:'Coming soon', testing:'Testing now', released:'Released to everyone'};
 const IDEA_ST = {new:'New', planned:'Planned', done:'Done', wont:'Not now'};
 route(/^\/ideas$/, async () => {
   const {data, error} = await sb.from('suggestions').select('id,page,body,status,reply,created_at,user_id, who:profiles!suggestions_user_id_fkey(name)').order('created_at', {ascending:false}).limit(300);
   if(error) throw error;
-  V().innerHTML = `<h2>Ideas from testers</h2>
+  const built = data.filter(s => s.status === 'done');
+  V().innerHTML = `${built.length ? `<div class="box built"><h3 style="margin-top:0">💡 Built with our testers</h3><ul class="list">${built.map(s => `<li><div class="grow"><b>${esc(s.shipped_as || s.body.slice(0, 80))}</b><div class="sub">Idea from ${esc(s.who?.name || 'a tester')} · added ${esc(day(s.created_at))}</div></div></li>`).join('')}</ul></div>` : ''}
+    <h2>Ideas from testers</h2>
     <p>Tap <b>Suggest a change</b> at the bottom of any page to send an idea. Everyone in the beta can see these, so check first whether yours is already here.</p>
     ${data.length ? `<ul class="list">${data.map(s => `<li><div class="grow"><span class="tag">${esc(IDEA_ST[s.status])}</span> ${esc(s.body)}
       <div class="sub">${esc(s.who?.name || '')} · ${esc(day(s.created_at))}${s.page ? ' · on ' + esc(s.page) : ''}</div>
+      ${s.status === 'done' ? `<div class="sub" style="color:var(--green)"><b>✓ Made it in${s.shipped_as ? ': ' + esc(s.shipped_as) : ''}.</b> Thanks, ${esc(s.who?.name || '')}!</div>` : ''}
       ${s.reply ? `<div class="note" style="margin:6px 0 0"><b>Reply:</b> ${esc(s.reply)}</div>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">No ideas yet. Be the first!</p>'}`;
 });
 $('suggestBtn').onclick = () => { $('sgBody').value = ''; $('sgMsg').className = 'msg'; $('suggestDlg').showModal(); $('sgBody').focus(); };
@@ -812,6 +819,7 @@ route(/^\/me$/, async () => {
       <div class="msg" id="rMsg" role="status"></div><p><button type="submit">Send recommendation</button></p>
       <div id="myRefs"></div></form>
     <div class="box"><h3 style="margin-top:0">Fees</h3><p style="margin:0">${esc(FREE_NOTE)}</p></div>
+    <div id="perkBox"></div>
     <div class="box" id="installBox"><h3 style="margin-top:0">Put the app on your phone</h3>
       <p style="margin-top:0">Installing puts a Clean Hands-Down icon on your home screen and makes the barcode scanner work full screen.</p>
       <p><button type="button" id="installBtn" class="hide">Install the app</button> <a class="btn ghost" href="install.html" target="_blank">Step-by-step instructions</a></p></div>
@@ -848,6 +856,20 @@ route(/^\/me$/, async () => {
     $('myRefs').innerHTML = data && data.length ? `<h3>Your recommendations</h3><ul class="list">${data.map(r => `<li><div class="grow">${esc(r.name)} <span class="sub">${esc(day(r.created_at))}</span></div><span class="sub">${r.status === 'invited' ? 'Invited' : r.status === 'declined' ? 'Not this time' : 'Waiting'}</span></li>`).join('')}</ul>` : '';
   };
   drawRefs();
+  (async () => {
+    const [{data: sc}, {count: ideasSent}, {data: feats}] = await Promise.all([
+      sb.from('seller_scores').select('*').eq('seller_id', me.id).maybeSingle(),
+      sb.from('suggestions').select('id', {count: 'exact', head: true}).eq('user_id', me.id),
+      sb.from('early_features').select('*').neq('status', 'released').order('created_at')]);
+    const qualifies = (sc && sc.sales > 0) || ideasSent > 0;
+    $('perkBox').innerHTML = p.founding ? `<div class="box perks"><h3 style="margin-top:0">${founderBadge} Your Founding Tester perks</h3>
+      <p style="margin-top:0">Thanks for joining during the beta! You keep the Founding Tester badge on your profile and listings for as long as the site exists.</p>
+      <ul><li><b>Founder pricing</b> when fees start: no membership fee for your first 12 months, and the lowest selling-fee tier for your first 12 months.</li>
+      <li><b>Early access:</b> you try new features, like held payments, before anyone else.</li>
+      <li><b>Idea credit:</b> when your idea makes it into the site, you get a 💡 badge and your name in "Built with our testers".${sc && sc.ideas_done ? ` You have ${ideaBadge(sc.ideas_done)}.` : ''}</li></ul>
+      <p class="${qualifies ? '' : 'note warn'}" style="margin-bottom:0">${qualifies ? '✓ <b>You qualify for founder pricing.</b>' : '<b>To lock in founder pricing:</b> make at least one sale or <a href="#/ideas">send at least one idea</a> before the beta ends.'} <a href="terms.html#founders" target="_blank">The details</a></p>
+      ${feats && feats.length ? `<h4 style="margin:14px 0 4px">Early access</h4><ul class="list">${feats.map(f => `<li><div class="grow"><b>${esc(f.title)}</b> <span class="tag">${esc(EARLY_ST[f.status])}</span><div class="sub">${esc(f.about)}</div></div></li>`).join('')}</ul>` : ''}</div>` : '';
+  })();
   $('refForm').onsubmit = async ev => {
     ev.preventDefault();
     const name = $('rName').value.trim(); if(!name) return say('rMsg', 'Type their name.');
@@ -885,6 +907,8 @@ To join:
 
 To put it on your phone as an app (with a barcode scanner for listing things fast), follow the steps here: ${SITE_LINK}install.html
 
+As a beta tester you'll be a Founding Tester: a badge on your profile for good, founder pricing when fees start, early access to new features, and credit when your ideas make it in.
+
 Your code works once, so please don't share it. If someone else wants in, tell me and I'll send them their own.
 
 A few safety rules: only list things that are clean, complete, and not recalled; never sell broken or incomplete baby gear; meet somewhere public for pickups; and never send card or bank numbers in messages. The full buying & selling rules are here: ${SITE_LINK}safety.html
@@ -897,13 +921,15 @@ ${me.profile.name}`;
 }
 route(/^\/admin$/, async () => {
   if(!me.profile.is_admin){ location.hash = '#/'; return; }
-  const [{data: inv}, {data: reps}, {data: ideas}, {data: people}, {data: refs}, {data: ureps}] = await Promise.all([
+  const [{data: inv}, {data: reps}, {data: ideas}, {data: people}, {data: refs}, {data: ureps}, {data: feats}, {data: betaOpen}] = await Promise.all([
     sb.from('invites').select('*').order('created_at', {ascending:false}),
     sb.from('reports').select('*, listing:listings(id,title,status), who:profiles!reports_reporter_id_fkey(name)').eq('resolved', false).order('created_at', {ascending:false}),
     sb.from('suggestions').select('*, who:profiles!suggestions_user_id_fkey(name)').order('created_at', {ascending:false}),
-    sb.from('profiles').select('id,name,town,is_admin,banned,created_at').order('created_at'),
+    sb.from('profiles').select('id,name,town,is_admin,banned,founding,created_at').order('created_at'),
     sb.from('referrals').select('*').order('created_at', {ascending:false}),
-    sb.from('user_reports').select('*').eq('resolved', false).order('created_at', {ascending:false})]);
+    sb.from('user_reports').select('*').eq('resolved', false).order('created_at', {ascending:false}),
+    sb.from('early_features').select('*').order('created_at'),
+    sb.rpc('beta_open')]);
   const names = Object.fromEntries((people||[]).map(p => [p.id, p.name]));
   V().innerHTML = `<h2>Admin</h2>
   <div class="box"><h3 style="margin-top:0">Invite a tester</h3>
@@ -944,7 +970,19 @@ route(/^\/admin$/, async () => {
   <div class="box"><h3 style="margin-top:0">Ideas</h3>
     ${ideas?.length ? `<ul class="list">${ideas.map(s => `<li style="align-items:flex-start"><div class="grow">${esc(s.body)}<div class="sub">${esc(s.who?.name)} · ${esc(day(s.created_at))}${s.page ? ' · on ' + esc(s.page) : ''}</div>
       <div class="row" style="margin-top:6px"><select class="field idSt" data-i="${s.id}" style="flex:0 1 160px">${Object.entries(IDEA_ST).map(([k,v]) => `<option value="${k}" ${s.status===k?'selected':''}>${v}</option>`).join('')}</select>
-      <input class="field idRe" data-i="${s.id}" maxlength="1000" placeholder="Reply (optional)" value="${esc(s.reply)}"><button class="small idSave" data-i="${s.id}" style="flex:0 0 auto">Save</button></div></div></li>`).join('')}</ul>` : '<p class="muted">No ideas yet.</p>'}</div>
+      <input class="field idRe" data-i="${s.id}" maxlength="1000" placeholder="Reply (optional)" value="${esc(s.reply)}"></div>
+      <div class="row" style="margin-top:6px"><input class="field idShip" data-i="${s.id}" maxlength="120" placeholder="When Done: what it became, like Saved searches" value="${esc(s.shipped_as || '')}"><button class="small idSave" data-i="${s.id}" style="flex:0 0 auto">Save</button></div></div></li>`).join('')}</ul>
+      <p class="sub">Marking an idea <b>Done</b> gives the tester a "💡 idea made it in" badge and lists it under "Built with our testers". If you leave the reply empty, a thank-you is added for you.</p>` : '<p class="muted">No ideas yet.</p>'}</div>
+  <div class="box"><h3 style="margin-top:0">Early access for Founding Testers</h3>
+    <ul class="list">${(feats||[]).map(f => `<li><div class="grow"><b>${esc(f.title)}</b><div class="sub">${esc(f.about)}</div></div>
+      <select class="field efSt" data-f="${f.id}" style="flex:0 1 170px">${Object.entries(EARLY_ST).map(([k,v]) => `<option value="${k}" ${f.status===k?'selected':''}>${v}</option>`).join('')}</select>
+      <button class="ghost small efDel" data-f="${f.id}">Remove</button></li>`).join('')}</ul>
+    <div class="row"><div><label for="efTitle">New feature</label><input id="efTitle" class="field" maxlength="80" placeholder="Like Saved searches"></div>
+      <div><label for="efAbout">What it does</label><input id="efAbout" class="field" maxlength="600"></div><div style="flex:0 0 auto"><button id="efAdd">Add</button></div></div></div>
+  <div class="box"><h3 style="margin-top:0">Beta status</h3>
+    ${betaOpen ? `<p style="margin-top:0">The beta is <b>open</b>. Everyone who joins now becomes a <b>Founding Tester</b> (${(people||[]).filter(p => p.founding).length} so far).</p>
+      <p><button class="bad" id="endBeta">End the beta</button></p><p class="sub">After this, new members won't get the Founding Tester badge. People who already have it keep it. This can't be undone from here.</p>`
+      : `<p style="margin:0">The beta has ended. ${(people||[]).filter(p => p.founding).length} people are Founding Testers.</p>`}</div>
   <div class="box"><h3 style="margin-top:0">Testers (${people?.length || 0})</h3>
     <ul class="list">${(people||[]).map(p => `<li><div class="grow"><a href="#/seller/${esc(p.id)}">${esc(p.name)}</a> <span class="sub">${esc(p.town)} · joined ${esc(day(p.created_at))}${p.is_admin ? ' · admin' : ''}</span></div>
       ${p.id === me.id ? '' : `<button class="${p.banned ? 'ghost' : 'bad'} small ban" data-u="${esc(p.id)}" data-b="${p.banned ? 0 : 1}">${p.banned ? 'Let back in' : 'Remove from beta'}</button>`}</li>`).join('')}</ul></div>`;
@@ -975,6 +1013,16 @@ route(/^\/admin$/, async () => {
   });
   document.querySelectorAll('.refNo').forEach(b => b.onclick = async () => { await sb.from('referrals').update({status: 'declined'}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.delInv').forEach(b => b.onclick = async () => { await sb.from('invites').delete().eq('code', b.dataset.c).is('used_by', null); go(); });
+  $('efAdd').onclick = async () => {
+    const title = $('efTitle').value.trim(); if(title.length < 2) return;
+    await sb.from('early_features').insert({title, about: $('efAbout').value.trim(), status: 'coming'}); go();
+  };
+  document.querySelectorAll('.efSt').forEach(x => x.onchange = async () => { await sb.from('early_features').update({status: x.value}).eq('id', x.dataset.f); });
+  document.querySelectorAll('.efDel').forEach(x => x.onclick = async () => { await sb.from('early_features').delete().eq('id', x.dataset.f); go(); });
+  if($('endBeta')) $('endBeta').onclick = async () => {
+    if(!confirm('End the beta? New members will no longer become Founding Testers.')) return;
+    const {error} = await sb.rpc('admin_end_beta'); if(error) return alert(nice(error)); go();
+  };
   document.querySelectorAll('.uResolve').forEach(b => b.onclick = async () => { await sb.from('user_reports').update({resolved: true}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.resolve').forEach(b => b.onclick = async () => { await sb.from('reports').update({resolved: true}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.takeDown').forEach(b => b.onclick = async () => {
@@ -982,7 +1030,13 @@ route(/^\/admin$/, async () => {
     await sb.from('reports').update({resolved: true}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.idSave').forEach(b => b.onclick = async () => {
     const i = b.dataset.i;
-    const {error} = await sb.from('suggestions').update({status: document.querySelector(`.idSt[data-i="${i}"]`).value, reply: document.querySelector(`.idRe[data-i="${i}"]`).value.trim()}).eq('id', i);
+    const st = document.querySelector(`.idSt[data-i="${i}"]`).value;
+    let reply = document.querySelector(`.idRe[data-i="${i}"]`).value.trim();
+    const shipped = document.querySelector(`.idShip[data-i="${i}"]`).value.trim();
+    const idea = (ideas || []).find(x => String(x.id) === String(i));
+    if(st === 'done' && !reply) reply = `Thank you, ${idea?.who?.name || 'tester'}! Your idea is now part of Clean Hands-Down${shipped ? ' as ' + shipped : ''}.`;
+    const {error} = await sb.from('suggestions').update({status: st, reply, shipped_as: shipped}).eq('id', i);
+    if(!error) document.querySelector(`.idRe[data-i="${i}"]`).value = reply;
     b.textContent = error ? 'Error' : 'Saved'; setTimeout(() => b.textContent = 'Save', 1500);
   });
   document.querySelectorAll('.ban').forEach(b => b.onclick = async () => { await sb.rpc('admin_set_banned', {p_user: b.dataset.u, p_banned: b.dataset.b === '1'}); go(); });
