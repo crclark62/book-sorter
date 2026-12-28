@@ -132,7 +132,7 @@ route(/^\/login$/, () => {
   $('forgot').onclick = async () => {
     const email = $('inEmail').value.trim();
     if(!email) return say('inMsg', 'Type your email first, then tap Forgot password.');
-    const {error} = await sb.auth.resetPasswordForEmail(email, {redirectTo: location.origin + location.pathname + '#/me'});
+    const {error} = await sb.auth.resetPasswordForEmail(email, {redirectTo: location.origin + location.pathname});
     say('inMsg', error ? nice(error) : 'If that email has an account, a reset link is on its way.', !error);
   };
   $('joinForm').onsubmit = async ev => {
