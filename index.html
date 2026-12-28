@@ -156,6 +156,11 @@ ul.trash button{min-height:50px;font-size:18px;white-space:nowrap}
 .tick{display:flex;align-items:center;gap:12px;font-size:18px;margin:12px 0;font-weight:700}
 .tick input{width:28px;height:28px;flex:none}
 textarea.field{font:inherit;resize:vertical}
+details.howto{margin:12px 0;border:2px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--bg)}
+details.howto summary{font-weight:700;font-size:18px;cursor:pointer;min-height:32px}
+details.howto h4{margin:12px 0 4px;font-size:17px}details.howto ol{margin:0;padding-left:1.3em}details.howto li{margin:3px 0}
+.ship{margin-top:22px;background:var(--card);border:3px solid var(--blue);border-radius:20px;padding:18px;display:none}
+.ship.on{display:block}
 .kindtag{font-size:13px;font-weight:700;border:2px solid var(--line);border-radius:8px;padding:0 6px;margin-left:4px;white-space:nowrap}
 .copyrow{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 8px}
 .deskbar{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
@@ -241,12 +246,24 @@ body.pc .card .top .thumb{width:150px;height:200px}
       <input class="field" id="cBrand" autocomplete="off" placeholder="Like Fisher-Price, Carter's, LEGO">
       <div id="sizeRow"><label for="cSize">Size (optional)</label>
       <input class="field" id="cSize" autocomplete="off" placeholder="Like 3T, 10/12, Women's M" style="max-width:14em"></div>
+      <details class="howto" id="cleanHow"><summary>How to clean it</summary><div id="cleanHowBody"></div></details>
       <label class="tick"><input type="checkbox" id="cSan"> Cleaned and sanitized</label>
+      <div id="methodRow" class="hide">
+        <label for="cMethod">How was it cleaned?</label>
+        <select class="field" id="cMethod">
+          <option value="">Choose one</option>
+          <option value="soap_disinfect">Soap and water, then a disinfectant</option>
+          <option value="bleach">Soap and water, then a bleach soak, rinsed</option>
+          <option value="laundered">Laundered following its care label</option>
+          <option value="wiped">Disinfecting wipes (can't get wet)</option>
+        </select>
+      </div>
       <label class="tick" id="completeRow"><input type="checkbox" id="cComplete"> All parts and pieces included</label>
       <label for="cNotes">Details buyers should know (optional)</label>
       <textarea class="field" id="cNotes" rows="2" placeholder="Like small stain on sleeve, batteries not included"></textarea>
       <p class="step hide" id="foodNote" style="color:var(--red)">Food and drink: only sell it sealed and before its date.</p>
-      <p class="step hide" id="recallNote">Kids' items: use the <b>Check for recalls</b> button below before you sell it.</p>
+      <p class="step hide" id="recallNote">Kids' items: use the <b>Check for recalls</b> button below before you sell it. It is against the law to sell a recalled product.</p>
+      <p class="step hide" id="babyNote" style="color:var(--red)">Don't sell a crib made before June 2011, or any nursery furniture or baby gear that is broken, wobbly or missing parts.</p>
     </div>
     <div class="row">
       <button class="ghost" type="button" id="findCover">Find the cover</button>
@@ -292,7 +309,32 @@ body.pc .card .top .thumb{width:150px;height:200px}
       <button type="button" class="p-donate" data-pile="donate">Donate<small>or give away</small></button>
     </div>
     <div class="row"><button class="ghost" type="button" id="skipBtn">Cancel this book</button>
+      <button class="ghost hide" type="button" id="soldBtn">Sold — pack it</button>
       <button class="rm hide" type="button" id="delBtn">Delete this book</button></div>
+  </section>
+
+  <section class="ship" id="ship" aria-label="Pack and ship">
+    <h2 style="margin-top:0">Pack and ship</h2>
+    <p class="isbn" id="shipTitle" style="font-size:22px;letter-spacing:0"></p>
+    <label for="shipWhere">Where did it sell?</label>
+    <select class="field" id="shipWhere">
+      <option>eBay</option><option>Mercari</option><option>Facebook Marketplace</option><option>Poshmark</option><option>PangoBooks</option><option>In person</option><option>Other</option>
+    </select>
+    <label for="shipPrice">Sold for (optional)</label>
+    <input class="field" id="shipPrice" inputmode="decimal" autocomplete="off" placeholder="$" style="max-width:10em">
+    <p class="step">Before it goes in the mail</p>
+    <label class="tick"><input type="checkbox" id="chkRecall"> Checked for recalls again</label>
+    <label class="tick"><input type="checkbox" id="chkCleaned"> Cleaned and sanitized again</label>
+    <label class="tick"><input type="checkbox" id="chkBagged"> Packed in a clean, sealed bag</label>
+    <label class="tick"><input type="checkbox" id="chkCard"> Buyer card printed and in the box</label>
+    <div class="row">
+      <button type="button" class="ghost" id="shipCard">Print the buyer card</button>
+      <a class="btn check hide" id="shipRecall" target="_blank" rel="noopener">Check for recalls</a>
+    </div>
+    <div class="row">
+      <button type="button" class="p-sell" id="shipDone">Mark as sold</button>
+      <button type="button" class="ghost" id="shipCancel">Cancel</button>
+    </div>
   </section>
 
   <h2>Boxes you're packing</h2>
@@ -304,6 +346,7 @@ body.pc .card .top .thumb{width:150px;height:200px}
     <button type="button" data-tab="sell" aria-pressed="false">Sell</button>
     <button type="button" data-tab="lot" aria-pressed="false">Lot</button>
     <button type="button" data-tab="donate" aria-pressed="false">Donate</button>
+    <button type="button" data-tab="sold" aria-pressed="false">Sold</button>
   </div>
   <p class="msg" id="syncNote" role="status"></p>
   <ul class="list" id="list"></ul>
@@ -609,14 +652,36 @@ function setKind(k){
   $('sizeRow').classList.toggle('hide', !(k === 'clothing' || k === 'baby'));
   $('completeRow').classList.toggle('hide', k === 'clothing');
   $('recallNote').classList.toggle('hide', !(k === 'toy' || k === 'baby'));
+  $('babyNote').classList.toggle('hide', k !== 'baby');
+  $('cleanHowBody').innerHTML = cleanGuideHtml(k);
   $('findCover').classList.toggle('hide', !book);
   $('coverBtn').textContent = book ? 'Take my own cover photo' : 'Take my own photo';
   drawPriceLinks();
 }
 document.querySelectorAll('#kinds button').forEach(b => b.onclick = () => setKind(b.dataset.k));
+/* cleaning steps, from CDC guidance on cleaning toys and childcare items */
+const CLEAN_GUIDE = {
+  hard: ['Hard plastic, rubber and metal', ['Wash it with soap and water first.',
+    'Then disinfect it with an EPA-registered disinfectant, following its label, or soak it in 1 tablespoon of unscented bleach per gallon of water. Make sure the solution reaches every part.',
+    'Rinse anything that goes in a mouth with clean water, then let it air-dry completely.',
+    'Never mix bleach with other cleaners.']],
+  nowater: ["Electronic, wind-up and wooden things (can't be soaked)", ['Take the batteries out.',
+    'Wipe it with a cloth dampened in soapy water, then with a disinfecting wipe. Do not soak it.', 'Let it dry completely.']],
+  fabric: ['Clothing, bedding and soft toys', ['Check the care label.',
+    'Machine-wash it in the hottest water the label allows.', 'Dry it completely, on warm if the label allows.']],
+};
+const GUIDE_FOR = {toy:['hard','nowater','fabric'], clothing:['fabric'], baby:['hard','fabric'], home:['hard','nowater'], other:['hard','nowater','fabric'], book:[]};
+function cleanGuideHtml(k){
+  return (GUIDE_FOR[k] || []).map(g => `<h4>${esc(CLEAN_GUIDE[g][0])}</h4><ol>${CLEAN_GUIDE[g][1].map(s => `<li>${esc(s)}</li>`).join('')}</ol>`).join('');
+}
+const METHODS = {soap_disinfect:'washed with soap and water, then disinfected', bleach:'washed with soap and water, then soaked in a diluted bleach solution and rinsed',
+  laundered:'laundered following its care label', wiped:'wiped with disinfecting wipes'};
+$('cSan').addEventListener('change', () => $('methodRow').classList.toggle('hide', !$('cSan').checked));
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 function fillExtras(it){
   $('cBrand').value = it.brand || ''; $('cSize').value = it.size || ''; $('cNotes').value = it.notes || '';
   $('cSan').checked = !!it.sanitized; $('cComplete').checked = !!it.complete; $('foodNote').classList.add('hide');
+  $('cMethod').value = it.cleanMethod || ''; $('methodRow').classList.toggle('hide', !it.sanitized); $('cleanHow').open = false;
 }
 
 /* ---------- current book card ---------- */
@@ -670,7 +735,7 @@ async function openBook(isbn, title){
   }catch(e){}
   if(cur && cur.isbn === isbn) $('cTitle').placeholder = 'Type the name or title here';
 }
-function closeBook(){ cur = null; $('card').classList.remove('on'); }
+function closeBook(){ cur = null; $('card').classList.remove('on'); $('ship').classList.remove('on'); }
 
 /* ---------- live scanning (needs a secure page: the phone's Chrome setting) ---------- */
 const canLive = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
@@ -812,6 +877,9 @@ document.querySelectorAll('.piles button').forEach(b => b.onclick = async () => 
     set: $('cSet').value.trim().replace(/\s+/g,' ').slice(0,60),
     cat: cur.cat || 'book', brand: $('cBrand').value.trim().slice(0,60), size: $('cSize').value.trim().slice(0,30),
     notes: $('cNotes').value.trim().slice(0,400), sanitized: $('cSan').checked, complete: $('cComplete').checked,
+    cleanMethod: $('cSan').checked ? $('cMethod').value : '',
+    cleanedOn: $('cSan').checked ? (cur.sanitized && cur.cleanedOn ? cur.cleanedOn : today()) : '',
+    sold: cur.sold || null,
     box: cur.id && cur.pile === b.dataset.pile ? $('cBox').value.trim().toUpperCase() : ''};
   const editing = !!cur.id;
   b.parentElement.classList.add('busy');
@@ -843,16 +911,17 @@ async function restore(id){
 
 /* ---------- list ---------- */
 function render(){
-  const counts = {sell:0, lot:0, donate:0};
-  items.forEach(i => { if(counts[i.pile] != null) counts[i.pile]++; });
-  const total = items.length;
-  $('totals').textContent = total ? total + ' books sorted — ' + counts.sell + ' to sell, ' + counts.lot + ' for lots, ' + counts.donate + ' to donate.' : 'Scan a book to get started.';
+  const counts = {sell:0, lot:0, donate:0, sold:0};
+  items.forEach(i => { if(i.sold) counts.sold++; else if(counts[i.pile] != null) counts[i.pile]++; });
+  const total = items.length - counts.sold;
+  $('totals').textContent = total ? total + ' items sorted — ' + counts.sell + ' to sell, ' + counts.lot + ' for lots, ' + counts.donate + ' to donate.' : 'Scan something to get started.';
   document.querySelectorAll('.tabs button').forEach(b => {
     const k = b.dataset.tab;
-    b.textContent = (k === 'all' ? 'All' : PILES[k]) + ' (' + (k === 'all' ? total : counts[k]) + ')';
+    b.textContent = (k === 'all' ? 'All' : k === 'sold' ? 'Sold' : PILES[k]) + ' (' + (k === 'all' ? total : counts[k]) + ')';
     b.setAttribute('aria-pressed', String(k === tab));
   });
-  const show = items.filter(i => tab === 'all' || i.pile === tab).sort((a,b) => (b.added||0) - (a.added||0));
+  const show = (tab === 'sold' ? items.filter(i => i.sold).sort((a,b) => b.sold.at - a.sold.at)
+    : items.filter(i => !i.sold && (tab === 'all' || i.pile === tab)).sort((a,b) => (b.added||0) - (a.added||0)));
   renderSums(); renderBoxes();
   $('setNames').innerHTML = [...new Set(items.map(i => (i.set || '').trim()).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join('');
   if(PC){ renderDesk(show); return; }
@@ -861,20 +930,21 @@ function render(){
       <div class="thumb">${okSrc(i.thumb) ? `<img src="${esc(i.thumb)}" alt="">` : 'No photo'}</div>
       <div style="flex:1">
         <p class="t">${i.box ? `<span class="boxtag">${esc(i.box)}</span>` : ''}${esc(i.title || 'No title')} <span class="tag ${esc(i.pile)}">${esc(PILES[i.pile] || '')}</span></p>
-        <p class="s">${i.cat && i.cat !== 'book' ? `<span class="kindtag">${esc(KINDS[i.cat] || '')}</span> ` : ''}${i.brand ? esc(i.brand) + ' · ' : ''}${i.size ? 'Size ' + esc(i.size) + ' · ' : ''}${i.isbn ? esc(i.isbn) : 'No number'}${CONDS[i.cond] ? ' · ' + CONDS[i.cond] : ''}${i.sanitized ? ' · Sanitized' : ''}${i.price ? ' · ' + esc(i.price) : ''}${i.set ? ' · Set: ' + esc(i.set) : ''}</p>
+        <p class="s">${i.cat && i.cat !== 'book' ? `<span class="kindtag">${esc(KINDS[i.cat] || '')}</span> ` : ''}${i.brand ? esc(i.brand) + ' · ' : ''}${i.size ? 'Size ' + esc(i.size) + ' · ' : ''}${i.isbn ? esc(i.isbn) : 'No number'}${CONDS[i.cond] ? ' · ' + CONDS[i.cond] : ''}${i.sanitized ? ' · Sanitized' : ''}${i.price ? ' · ' + esc(i.price) : ''}${i.set ? ' · Set: ' + esc(i.set) : ''}${i.sold ? ' · <b>Sold ' + esc(new Date(i.sold.at).toLocaleDateString()) + (i.sold.where ? ' on ' + esc(i.sold.where) : '') + '</b>' : ''}</p>
       </div>
     </li>`).join('') : `<li class="empty">${tab === 'all' ? 'Nothing here yet. Tap Scan a Barcode above.' : 'Nothing in this pile yet.'}</li>`;
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
 function editMode(on){
-  $('cBoxRow').classList.toggle('hide', !on); $('delBtn').classList.toggle('hide', !on);
+  $('cBoxRow').classList.toggle('hide', !on); $('delBtn').classList.toggle('hide', !on); $('soldBtn').classList.toggle('hide', !on);
   $('skipBtn').textContent = on ? 'Close without saving' : 'Cancel this book';
   $('pileStep').textContent = on ? 'Tap a pile to save your changes' : 'Step 2 — Put it in a pile';
 }
 function editBook(id){
   const it = items.find(x => x.id === id); if(!it) return;
-  cur = {id: it.id, added: it.added, pile: it.pile, isbn: it.isbn || '', thumb: it.thumb || '', cond: ''};
+  cur = {id: it.id, added: it.added, pile: it.pile, isbn: it.isbn || '', thumb: it.thumb || '', cond: '', sold: it.sold || null, sanitized: !!it.sanitized, cleanedOn: it.cleanedOn || ''};
   setCond(it.cond || ''); editMode(true); fillExtras(it);
+  $('soldBtn').textContent = it.sold ? 'Not sold after all — put it back' : 'Sold — pack it';
   notFound = false; $('notFound').classList.add('hide'); $('titleCheck').classList.remove('on'); $('coverPick').innerHTML = '';
   $('cIsbn').textContent = it.isbn || 'None — added by title'; $('cDupe').classList.add('hide');
   $('cTitle').value = it.title || ''; $('cPrice').value = it.price || ''; $('cSet').value = it.set || ''; $('cBox').value = it.box || '';
@@ -887,6 +957,55 @@ function editBook(id){
   $('lScout').href = 'https://bookscouter.com/book/' + (it.isbn || '');
   drawPriceLinks();
   $('card').classList.add('on'); $('card').scrollIntoView({behavior:'smooth', block:'start'});
+}
+$('soldBtn').onclick = async () => {
+  if(!cur || !cur.id) return;
+  const it = items.find(x => x.id === cur.id); if(!it) return;
+  if(it.sold){
+    try{ await put(Object.assign({}, it, {sold: null})); closeBook(); toast('Back in the ' + PILES[it.pile] + ' pile.', false); }
+    catch(e){ toast("Couldn't change it.", false); }
+    return;
+  }
+  $('shipTitle').textContent = it.title || 'No title';
+  $('shipPrice').value = it.price || '';
+  ['chkRecall','chkCleaned','chkBagged','chkCard'].forEach(id => $(id).checked = false);
+  const kids = it.cat === 'toy' || it.cat === 'baby';
+  $('chkRecall').closest('label').classList.toggle('hide', !kids);
+  $('chkCleaned').closest('label').classList.toggle('hide', (it.cat || 'book') === 'book');
+  $('shipRecall').classList.toggle('hide', !kids);
+  $('shipRecall').href = 'https://www.cpsc.gov/Recalls?search_combined_fields=' + E([it.brand, cleanTitle(it.title)].filter(Boolean).join(' '));
+  $('ship').classList.add('on'); $('ship').scrollIntoView({behavior:'smooth', block:'start'});
+};
+$('shipCancel').onclick = () => { $('ship').classList.remove('on'); };
+$('shipCard').onclick = () => { const it = cur && items.find(x => x.id === cur.id); if(it) printBuyerCard(it, $('shipWhere').value, $('chkCleaned').checked); };
+$('shipDone').onclick = async () => {
+  const it = cur && items.find(x => x.id === cur.id); if(!it) return;
+  const checks = [['chkRecall','recall'],['chkCleaned','cleaned'],['chkBagged','bagged'],['chkCard','card']].filter(([id]) => $(id).checked).map(x => x[1]);
+  try{
+    await put(Object.assign({}, it, {sold: {at: Date.now(), where: $('shipWhere').value, price: $('shipPrice').value.trim(), checks}}));
+    closeBook(); toast('Marked as sold. It is in the Sold list.', false); window.scrollTo({top:0, behavior:'smooth'});
+  }catch(e){ toast("Couldn't save that. Please try again.", false); }
+};
+function printBuyerCard(it, where, again){
+  const kind = it.cat || 'book', kids = kind === 'toy' || kind === 'baby';
+  const steps = cleanGuideHtml(kind);
+  const clean = it.sanitized ? `<p class="big">Cleaned and sanitized${it.cleanMethod ? ': ' + esc(METHODS[it.cleanMethod] || '') : ''}${it.cleanedOn ? ' on ' + esc(new Date(it.cleanedOn + 'T12:00').toLocaleDateString()) : ''}${again ? ', and cleaned again before it was packed' : ''}.</p>` : (again ? '<p class="big">Cleaned and sanitized before it was packed.</p>' : '');
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Thank you</title><style>
+    body{font-family:Arial,Helvetica,sans-serif;margin:28px;color:#000;max-width:640px}
+    h1{font-size:34px;margin:0 0 4px}h2{font-size:20px;margin:20px 0 4px}p{font-size:17px;margin:6px 0}.big{font-size:18px}
+    .item{font-size:20px;font-weight:bold;border:3px solid #000;border-radius:12px;padding:10px 14px;margin:14px 0}
+    h4{font-size:16px;margin:10px 0 2px}ol{margin:0;padding-left:1.3em}li{font-size:15px;margin:2px 0}
+    .rate{border-top:3px solid #000;margin-top:22px;padding-top:12px}@media print{body{margin:12mm}}</style></head><body>
+    <h1>Thank you for your order!</h1>
+    <div class="item">${esc(it.title || 'Your item')}${it.brand ? ' · ' + esc(it.brand) : ''}${it.size ? ' · Size ' + esc(it.size) : ''}</div>
+    ${clean}
+    ${steps ? `<h2>Before it's used, give it your own clean</h2><p>It traveled through the mail, so wash or wipe it once more before a child uses it:</p>${steps}` : ''}
+    ${kids ? `<h2>Product recalls</h2><p>You can check any children's product for recalls at <b>cpsc.gov/Recalls</b>.</p>` : ''}
+    <div class="rate"><h2>Happy with it?</h2><p>Please leave a rating for your seller on <b>${esc(where || 'the site where you bought it')}</b>. It means a lot to a small family seller. If anything is wrong, message us there first and we'll make it right.</p></div>
+    <script>window.onload=function(){window.print()}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if(!w){ toast('Your browser blocked the print window. Allow pop-ups for this app and try again.', false); return; }
+  w.document.open(); w.document.write(html); w.document.close();
 }
 $('list').addEventListener('click', e => { const li = e.target.closest('li.item'); if(li) editBook(li.dataset.id); });
 $('delBtn').onclick = async () => {
@@ -946,14 +1065,14 @@ document.addEventListener('click', async e => {
 });
 const BOXL = {S:'sell', L:'lot', D:'donate'};
 function boxKey(b){ const m = /^([SLD])(\d+)$/.exec(b || ''); return m ? 'SLD'.indexOf(m[1]) * 100000 + +m[2] : 9e9; }
-function boxBooks(b){ return items.filter(i => i.box === b).sort((x, y) => (x.added||0) - (y.added||0)); }
+function boxBooks(b){ return items.filter(i => i.box === b && !i.sold).sort((x, y) => (x.added||0) - (y.added||0)); }
 function boxTotal(list){ return list.reduce((t, i) => t + priceNum(i.price), 0); }
 function renderBoxes(){
   if(!curBoxes.sell) return;
   $('boxBar').innerHTML = Object.keys(PILES).map(p => {
     const b = curBoxes[p], list = boxBooks(b), next = b[0] + (+b.slice(1) + 1);
-    return `<div class="boxcard"><div class="bp">${PILES[p]} books go in</div><div class="bn">${esc(b)}</div>
-      <div class="bp">${list.length} book${list.length === 1 ? '' : 's'} in it${p !== 'donate' && boxTotal(list) ? ' · ' + money(boxTotal(list)) : ''}</div>
+    return `<div class="boxcard"><div class="bp">${PILES[p]} items go in</div><div class="bn">${esc(b)}</div>
+      <div class="bp">${list.length} item${list.length === 1 ? '' : 's'} in it${p !== 'donate' && boxTotal(list) ? ' · ' + money(boxTotal(list)) : ''}</div>
       <button type="button" class="ghost nextbox" data-pile="${p}" data-next="${esc(next)}">Box full → start ${esc(next)}</button></div>`;
   }).join('');
   const used = [...new Set(items.map(i => i.box).filter(Boolean))].sort((a, b) => boxKey(a) - boxKey(b));
@@ -1006,7 +1125,7 @@ document.addEventListener('click', async e => {
   if(sb){ $('deskSearch').value = sb.dataset.box; $('deskSort').value = 'box'; render(); $('desk').scrollIntoView({behavior:'smooth'}); }
 });
 function renderSums(){
-  const pileSum = k => { const b = items.filter(i => i.pile === k), priced = b.filter(i => priceNum(i.price) > 0);
+  const pileSum = k => { const b = items.filter(i => i.pile === k && !i.sold), priced = b.filter(i => priceNum(i.price) > 0);
     return {n: b.length, priced: priced.length, sum: priced.reduce((t, i) => t + priceNum(i.price), 0)}; };
   const s = pileSum('sell'), l = pileSum('lot');
   if(!s.n && !l.n){ $('sumBox').innerHTML = ''; return; }

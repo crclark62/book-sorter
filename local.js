@@ -94,6 +94,21 @@ function giveBooksBoxes(){
   if(changed) writeState();
 }
 
+/* ---------- cleaning and selling ---------- */
+const CLEAN_METHODS = {
+  soap_disinfect: 'washed with soap and water, then disinfected',
+  bleach: 'washed with soap and water, then soaked in a diluted bleach solution and rinsed',
+  laundered: 'laundered following its care label',
+  wiped: 'wiped with disinfecting wipes (not water-safe)',
+};
+const SHIP_CHECKS = ['recall', 'cleaned', 'bagged', 'card'];
+function cleanSold(v){
+  if(!v || typeof v !== 'object') return null;
+  return {at: Number.isFinite(+v.at) && +v.at > 0 ? Math.round(+v.at) : Date.now(),
+          where: String(v.where || '').trim().slice(0, 30), price: String(v.price || '').trim().slice(0, 20),
+          checks: Array.isArray(v.checks) ? v.checks.filter(c => SHIP_CHECKS.includes(c)) : []};
+}
+
 /* ---------- checking a book before it is kept ---------- */
 const okThumb = t => t.startsWith('data:image/jpeg;base64,') || t.startsWith('data:image/png;base64,') || COVER_HOSTS.some(h => t.startsWith(h));
 function cleanItem(id, body){
@@ -113,6 +128,9 @@ function cleanItem(id, body){
     cat: CATS[body.cat] ? body.cat : 'book',
     brand: s(body.brand, 60), size: s(body.size, 30), notes: s(body.notes, 400),
     sanitized: !!body.sanitized, complete: !!body.complete,
+    cleanMethod: CLEAN_METHODS[body.cleanMethod] ? body.cleanMethod : '',
+    cleanedOn: /^\d{4}-\d{2}-\d{2}$/.test(body.cleanedOn || '') ? body.cleanedOn : '',
+    sold: cleanSold(body.sold),
     thumb, added: Number.isFinite(+body.added) && +body.added > 0 ? Math.round(+body.added) : Date.now()
   };
 }
@@ -227,9 +245,10 @@ const csv = rows => rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n
 const boxSort = b => { const m = /^([SLD])(\d+)$/.exec(b.box || ''); return m ? 'SLD'.indexOf(m[1]) * 100000 + +m[2] : 9e9; };
 function exportCsv(){
   const rows = Object.values(state.books).sort((a, b) => boxSort(a) - boxSort(b) || a.added - b.added);
-  return csv([['Box', 'Pile', 'Kind', 'Barcode / ISBN', 'Title', 'Brand', 'Size', 'Set', 'Condition', 'Cleaned & sanitized', 'All parts', 'Notes', 'Price'],
+  return csv([['Box', 'Pile', 'Kind', 'Barcode / ISBN', 'Title', 'Brand', 'Size', 'Set', 'Condition', 'Cleaned & sanitized', 'How cleaned', 'All parts', 'Notes', 'Price', 'Sold on', 'Sold where', 'Sold for'],
     ...rows.map(b => [b.box, PILES[b.pile], CATS[b.cat || 'book'], b.isbn, b.title, b.brand || '', b.size || '', b.set,
-      CONDS[b.cond] || '', b.sanitized ? 'Yes' : '', b.complete ? 'Yes' : '', b.notes || '', b.price])]);
+      CONDS[b.cond] || '', b.sanitized ? 'Yes' + (b.cleanedOn ? ' ' + b.cleanedOn : '') : '', CLEAN_METHODS[b.cleanMethod] || '', b.complete ? 'Yes' : '', b.notes || '', b.price,
+      b.sold ? new Date(b.sold.at).toLocaleDateString() : '', b.sold ? b.sold.where : '', b.sold ? b.sold.price : ''])]);
 }
 function ebayTitle(t){
   t = (t || '').trim().replace(/\s+—\s+/g, ' by ').replace(/\s+/g, ' ');
@@ -251,7 +270,7 @@ function ebayDesc(b){
     if(b.size) parts.push('<p>Size: ' + escHtml(b.size) + '</p>');
   }
   if(b.isbn) parts.push('<p>' + (book ? 'ISBN: ' : 'Barcode: ') + b.isbn + '</p>');
-  if(b.sanitized) parts.push('<p>Cleaned and sanitized.</p>');
+  if(b.sanitized) parts.push('<p>Cleaned and sanitized' + (b.cleanMethod ? ': ' + CLEAN_METHODS[b.cleanMethod] : '') + (b.cleanedOn ? ' (' + b.cleanedOn + ')' : '') + '. It will be cleaned again before shipping.</p>');
   if(b.complete) parts.push('<p>All parts and pieces included.</p>');
   if(b.notes) parts.push('<p>' + escHtml(b.notes) + '</p>');
   parts.push(b.cond ? '<p>Condition: ' + CONDS[b.cond] + '. Please see the photos.</p>' : '<p>Please see the photos for condition.</p>');
@@ -271,9 +290,9 @@ function ebayDrafts(){
   const rows = Object.values(state.books).sort((a, b) => a.added - b.added);
   const out = [[EBAY_ACTION, 'Custom label (SKU)', 'Category ID', 'Title', 'UPC', 'Price', 'Quantity', 'Item photo URL', 'Condition ID', 'Description', 'Format']];
   const sets = {};
-  for(const b of rows) if(b.pile !== 'donate' && b.set) (sets[b.set.toLowerCase()] = sets[b.set.toLowerCase()] || []).push(b);
+  for(const b of rows) if(b.pile !== 'donate' && b.set && !b.sold) (sets[b.set.toLowerCase()] = sets[b.set.toLowerCase()] || []).push(b);
   for(const b of rows){
-    if(b.pile !== 'sell' || b.set) continue;
+    if(b.pile !== 'sell' || b.set || b.sold) continue;
     const p = priceNum(b.price);
     out.push(['Draft', ((b.box ? b.box + ' ' : '') + (b.isbn || ebayTitle(b.title) || b.id)).slice(0, 50), EBAY_CAT[b.cat || 'book'],
       itemTitle(b) || ((b.cat || 'book') === 'book' ? "Children's book" : 'Item'), '', p ? p.toFixed(2) : '', '1', publicPhoto(b.thumb), 'USED', ebayDesc(b), 'FixedPrice']);
@@ -290,7 +309,7 @@ function ebayDrafts(){
   }
   // the rest of the Lot pile: one lot for each kind of item, so books and toys aren't sold together
   const lots = {};
-  for(const b of rows) if(b.pile === 'lot' && !b.set) (lots[b.cat || 'book'] = lots[b.cat || 'book'] || []).push(b);
+  for(const b of rows) if(b.pile === 'lot' && !b.set && !b.sold) (lots[b.cat || 'book'] = lots[b.cat || 'book'] || []).push(b);
   for(const [kind, lot] of Object.entries(lots)){
     const names = lot.filter(b => b.title).map(itemTitle);
     out.push(groupRow(lot, boxLabel(lot) + 'LOT-' + kind.toUpperCase() + '-' + lot.length,
