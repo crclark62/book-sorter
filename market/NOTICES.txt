@@ -1,4 +1,4 @@
-Clean Hand-Downs beta uses these open-source libraries:
+Clean Hands-Down beta uses these open-source libraries:
 
 - supabase-js (MIT License) - https://github.com/supabase/supabase-js
 - ZXing for JavaScript, @zxing/library 0.21.3 (Apache License 2.0) - https://github.com/zxing-js/library

@@ -1,5 +1,5 @@
 'use strict';
-/* Clean Hand-Downs — invite-only beta marketplace.
+/* Clean Hands-Down — invite-only beta marketplace.
    Buyers pay sellers directly. The site handles listings, messages, ratings and suggestions. */
 
 const LIVE = {url: 'https://obfedulcyiecqdgzpcpq.supabase.co', key: 'sb_publishable_2rxuffAjisPyVAcsgJw5NA_qa5idNeX'};
@@ -155,7 +155,7 @@ addEventListener('hashchange', () => { scrollTo(0,0); go(); });
 route(/^\/login$/, () => {
   V().innerHTML = `
   ${shutOut ? '<div class="msg on bad">This account is no longer part of the beta. Contact the person who invited you.</div>' : ''}
-  <h2>Welcome to the Clean Hand-Downs beta</h2>
+  <h2>Welcome to the Clean Hands-Down beta</h2>
   <p>Buy and sell clean, honest used kids' things with other beta testers. Joining needs an invite code.</p>
   <p class="sub">On a phone? After you sign in, <a href="install.html">install it as an app</a> to scan barcodes.</p>
   <div class="row" style="align-items:stretch">
@@ -252,11 +252,11 @@ route(/^\/$/, async () => {
   ['fKind','fHow'].forEach(id => $(id).onchange = run);
   $('fScan').onclick = async () => {
     $('fMsg').className = 'msg';
-    const r = await scanCode('Scan a barcode to find that item, or a Clean Hand-Downs QR label');
+    const r = await scanCode('Scan a barcode to find that item, or a Clean Hands-Down QR label');
     if(!r) return; if(r.error) return scanTrouble(r, 'fMsg');
     if(openQrLink(r.text)) return;
     const code = cleanCode(r.text);
-    if(!code) return say('fMsg', "That QR code isn't a Clean Hand-Downs label.");
+    if(!code) return say('fMsg', "That QR code isn't a Clean Hands-Down label.");
     $('fText').value = code; await run();
     if(!$('results').children.length) say('fMsg', 'Nobody is selling that exact item yet. Try searching by its name.');
   };
@@ -317,7 +317,7 @@ route(/^\/item\/([0-9a-f-]{36})$/, async id => {
       if(!w) return say('actMsg', 'Allow pop-ups for this site to print a label.');
       w.document.write(`<!DOCTYPE html><title>Label</title><style>body{font:16px system-ui,sans-serif;margin:20px}.l{display:inline-block;border:2px dashed #999;border-radius:10px;padding:12px 16px;text-align:center;width:260px}b{display:block;font-size:18px;margin:6px 0 2px}@media print{button{display:none}}</style>
         <button onclick="print()">Print</button><p>Stick this on the item or its box. Testers can scan it with the Scan button in the Shop.</p>
-        <div class="l">${qrSvg(link, 200)}<b>${esc(it.title)}</b>${money(it.price)} · Clean Hand-Downs</div>`);
+        <div class="l">${qrSvg(link, 200)}<b>${esc(it.title)}</b>${money(it.price)} · Clean Hands-Down</div>`);
       w.document.close();
     };
     const setStatus = async st => { const {error} = await sb.from('listings').update({status: st}).eq('id', id); if(error) return say('actMsg', nice(error)); go(); };
@@ -428,7 +428,7 @@ route(/^\/sell(?:\/([0-9a-f-]{36}))?$/, async id => {
     if(info.title && !$('sTitle').value.trim()) $('sTitle').value = info.title.slice(0, 120);
     if(info.brand && !$('sBrand').value.trim()) $('sBrand').value = info.brand.slice(0, 60);
     sync();
-    if(info.food) say('scanMsg', "That barcode is a food product. Food can't be sold on Clean Hand-Downs.");
+    if(info.food) say('scanMsg', "That barcode is a food product. Food can't be sold on Clean Hands-Down.");
     else say('scanMsg', info.title ? 'Found it. Check the name, then add photos and a price.' : "Saved the barcode, but couldn't find a name for it. Type the name below.", true);
   };
   const drawPics = async () => {
@@ -615,7 +615,7 @@ route(/^\/me$/, async () => {
       <div class="msg" id="rMsg" role="status"></div><p><button type="submit">Send recommendation</button></p>
       <div id="myRefs"></div></form>
     <div class="box" id="installBox"><h3 style="margin-top:0">Put the app on your phone</h3>
-      <p style="margin-top:0">Installing puts a Clean Hand-Downs icon on your home screen and makes the barcode scanner work full screen.</p>
+      <p style="margin-top:0">Installing puts a Clean Hands-Down icon on your home screen and makes the barcode scanner work full screen.</p>
       <p><button type="button" id="installBtn" class="hide">Install the app</button> <a class="btn ghost" href="install.html" target="_blank">Step-by-step instructions</a></p></div>
     <form id="pwf" class="box"><h3 style="margin-top:0">Change password</h3>
       <label for="pPw">New password (8 or more characters)</label><input id="pPw" class="field" type="password" autocomplete="new-password" minlength="8">
@@ -657,10 +657,10 @@ route(/^\/me$/, async () => {
 const SITE_LINK = 'https://crclark62.github.io/book-sorter/market/';
 function inviteMail(code, note, to, recommendedBy){
   const first = (note || '').trim().split(/\s+/)[0] || 'there';
-  const subject = "You're invited: Clean Hand-Downs beta (buy & sell clean kids' stuff)";
+  const subject = "You're invited: Clean Hands-Down beta (buy & sell clean kids' stuff)";
   const body = `Hi ${first},
 
-I'm testing a new website and app called Clean Hand-Downs, and I'd love for you to be one of a small group of beta testers.${recommendedBy ? ` ${recommendedBy} recommended you.` : ''}
+I'm testing a new website and app called Clean Hands-Down, and I'd love for you to be one of a small group of beta testers.${recommendedBy ? ` ${recommendedBy} recommended you.` : ''}
 
 It's a place to buy and sell used kids' things (books, toys, clothes, baby gear, household items, and even parts or incomplete sets) with one big difference: sellers say how and when each item was cleaned, and buyers rate every sale on whether it arrived clean and was honestly described. Sellers with great ratings earn a "Clean & Honest" badge.
 
