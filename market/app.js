@@ -178,6 +178,7 @@ async function scores(ids){
   }
   return scoreCache;
 }
+const firstName = n => (String(n || '').trim().split(/\s+/)[0] || 'a tester');
 const founderBadge = '<span class="badge founder" title="Joined during the beta">★ Founding Tester</span>';
 const ideaBadge = n => n ? `<span class="badge idea" title="Ideas from this tester that became part of the site">💡 ${n} idea${n > 1 ? 's' : ''} made it in</span>` : '';
 const badges = s => (s && s.founding ? ' ' + founderBadge : '') + (s && s.ideas_done ? ' ' + ideaBadge(s.ideas_done) : '');
@@ -781,12 +782,12 @@ route(/^\/ideas$/, async () => {
   const {data, error} = await sb.from('suggestions').select('id,page,body,status,reply,created_at,user_id, who:profiles!suggestions_user_id_fkey(name)').order('created_at', {ascending:false}).limit(300);
   if(error) throw error;
   const built = data.filter(s => s.status === 'done');
-  V().innerHTML = `${built.length ? `<div class="box built"><h3 style="margin-top:0">💡 Built with our testers</h3><ul class="list">${built.map(s => `<li><div class="grow"><b>${esc(s.shipped_as || s.body.slice(0, 80))}</b><div class="sub">Idea from ${esc(s.who?.name || 'a tester')} · added ${esc(day(s.created_at))}</div></div></li>`).join('')}</ul></div>` : ''}
+  V().innerHTML = `${built.length ? `<div class="box built"><h3 style="margin-top:0">💡 Built with our testers</h3><ul class="list">${built.map(s => `<li><div class="grow"><b>${esc(s.shipped_as || s.body.slice(0, 80))}</b><div class="sub">Idea from ${esc(firstName(s.who?.name))} · added ${esc(day(s.created_at))}</div></div></li>`).join('')}</ul></div>` : ''}
     <h2>Ideas from testers</h2>
     <p>Tap <b>Suggest a change</b> at the bottom of any page to send an idea. Everyone in the beta can see these, so check first whether yours is already here.</p>
     ${data.length ? `<ul class="list">${data.map(s => `<li><div class="grow"><span class="tag">${esc(IDEA_ST[s.status])}</span> ${esc(s.body)}
-      <div class="sub">${esc(s.who?.name || '')} · ${esc(day(s.created_at))}${s.page ? ' · on ' + esc(s.page) : ''}</div>
-      ${s.status === 'done' ? `<div class="sub" style="color:var(--green)"><b>✓ Made it in${s.shipped_as ? ': ' + esc(s.shipped_as) : ''}.</b> Thanks, ${esc(s.who?.name || '')}!</div>` : ''}
+      <div class="sub">${esc(firstName(s.who?.name))} · ${esc(day(s.created_at))}${s.page ? ' · on ' + esc(s.page) : ''}</div>
+      ${s.status === 'done' ? `<div class="sub" style="color:var(--green)"><b>✓ Made it in${s.shipped_as ? ': ' + esc(s.shipped_as) : ''}.</b> Thanks, ${esc(firstName(s.who?.name))}!</div>` : ''}
       ${s.reply ? `<div class="note" style="margin:6px 0 0"><b>Reply:</b> ${esc(s.reply)}</div>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">No ideas yet. Be the first!</p>'}`;
 });
 $('suggestBtn').onclick = () => { $('sgBody').value = ''; $('sgMsg').className = 'msg'; $('suggestDlg').showModal(); $('sgBody').focus(); };
@@ -820,9 +821,21 @@ route(/^\/me$/, async () => {
       <div id="myRefs"></div></form>
     <div class="box"><h3 style="margin-top:0">Fees</h3><p style="margin:0">${esc(FREE_NOTE)}</p></div>
     <div id="perkBox"></div>
-    <div class="box" id="installBox"><h3 style="margin-top:0">Put the app on your phone</h3>
-      <p style="margin-top:0">Installing puts a Clean Hands-Down icon on your home screen and makes the barcode scanner work full screen.</p>
-      <p><button type="button" id="installBtn" class="hide">Install the app</button> <a class="btn ghost" href="install.html" target="_blank">Step-by-step instructions</a></p></div>
+    <div class="box" id="installBox"><h3 style="margin-top:0">📱 Put the app on your phone</h3>
+      <p style="margin-top:0">Installing puts a Clean Hands-Down icon on your home screen, keeps you signed in, and makes the barcode scanner work full screen.</p>
+      <p><button type="button" id="installBtn" class="hide">Install the app</button></p>
+      <details class="guide" open><summary>Android phone (Chrome)</summary><ol>
+        <li>Open this page in the <b>Chrome</b> app. If you opened it from an email or Facebook, tap the menu and choose <b>Open in Chrome</b>.</li>
+        <li>Tap <b>Install the app</b> above if you see it. Otherwise tap Chrome's <b>⋮</b> menu (top right) and choose <b>Add to Home screen</b> or <b>Install app</b>.</li>
+        <li>Choose <b>Install</b> (not "Create shortcut"), then <b>Install</b> again.</li>
+        <li>Find the yellow <b>Hands-Down</b> icon on your home screen or in your app drawer and open it from there.</li>
+        <li>The first time you tap <b>Scan</b>, allow the camera (<b>While using the app</b>).</li></ol></details>
+      <details class="guide"><summary>Samsung Internet</summary><ol>
+        <li>Tap the <b>☰</b> menu at the bottom right.</li><li>Tap <b>Add page to</b>, then <b>Home screen</b>, then <b>Add</b>.</li></ol></details>
+      <details class="guide"><summary>iPhone or iPad (Safari)</summary><ol>
+        <li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (a square with an arrow up).</li>
+        <li>Tap <b>Add to Home Screen</b>, then <b>Add</b>. Sign in once inside the new app.</li></ol></details>
+      <p class="sub" style="margin-bottom:0">Camera blocked or no install option? See the <a href="install.html" target="_blank">full install guide</a> with fixes.</p></div>
     <form id="pwf" class="box"><h3 style="margin-top:0">Change password</h3>
       <label for="pPw">New password (8 or more characters)</label><input id="pPw" class="field" type="password" autocomplete="new-password" minlength="8">
       <div class="msg" id="pwMsg" role="status"></div><p><button type="submit" class="ghost">Change password</button></p></form>
@@ -1034,7 +1047,7 @@ route(/^\/admin$/, async () => {
     let reply = document.querySelector(`.idRe[data-i="${i}"]`).value.trim();
     const shipped = document.querySelector(`.idShip[data-i="${i}"]`).value.trim();
     const idea = (ideas || []).find(x => String(x.id) === String(i));
-    if(st === 'done' && !reply) reply = `Thank you, ${idea?.who?.name || 'tester'}! Your idea is now part of Clean Hands-Down${shipped ? ' as ' + shipped : ''}.`;
+    if(st === 'done' && !reply) reply = `Thank you, ${firstName(idea?.who?.name)}! Your idea is now part of Clean Hands-Down${shipped ? ' as ' + shipped : ''}.`;
     const {error} = await sb.from('suggestions').update({status: st, reply, shipped_as: shipped}).eq('id', i);
     if(!error) document.querySelector(`.idRe[data-i="${i}"]`).value = reply;
     b.textContent = error ? 'Error' : 'Saved'; setTimeout(() => b.textContent = 'Save', 1500);
