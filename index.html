@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book Sorter</title>
+<meta name="theme-color" content="#1f4fd1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, calm, big and friendly — built for tired eyes and thick thumbs.
+   IDEA: a library card / sorting table — scan a book, drop it in a pile.
+   PICTURE: the giant Scan button and the current book card are the picture.
+   COLOUR and TYPE: picture-book primaries — deep blue ink, sunny yellow, tomato red; Atkinson Hyperlegible, 20px body.
+   LAYOUT: one column, everything a thumb can reach, piles listed underneath. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e1a33);--ink:light-dark(#0d1f45,#f3f5fb);--soft:light-dark(#4a5878,#b9c3da);
+--line:light-dark(#c9d1e3,#33456e);--card:light-dark(#f2f5fb,#162547);
+--blue:#1f4fd1;--sun:#ffcf33;--red:#d9452b;--grey:light-dark(#6b6f80,#9aa0b5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px 80px}
+header{background:var(--sun);color:#0d1f45;padding:18px max(5vw,16px) 16px}
+header .wrap{padding-bottom:0}
+h1{font-size:36px;line-height:1.05;margin:0 0 4px}
+header p{margin:0;font-size:18px}
+h2{font-size:26px;margin:32px 0 12px}
+button,.btn,input,select{font:inherit}
+button,.btn{min-height:64px;border-radius:14px;border:3px solid transparent;padding:10px 18px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;text-align:center}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:4px solid var(--red);outline-offset:3px}
+.scan{width:100%;min-height:120px;margin-top:22px;background:var(--blue);color:#fff;font-size:30px;border-radius:20px;box-shadow:0 6px 0 #12318a}
+.scan:active{transform:translateY(4px);box-shadow:0 2px 0 #12318a}
+.scan svg{width:48px;height:48px;flex:none}
+.or{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.or input{flex:1 1 200px;min-height:64px;border:3px solid var(--line);border-radius:14px;padding:8px 14px;background:var(--bg);color:var(--ink);font-size:22px;letter-spacing:.04em}
+.ghost{background:var(--card);color:var(--ink);border-color:var(--line)}
+.msg{margin:14px 0 0;padding:14px 16px;border-radius:14px;font-size:19px;display:none}
+.msg.on{display:block}.msg.bad{background:light-dark(#fde3dd,#4a1d16);border-left:8px solid var(--red)}
+.msg.ok{background:light-dark(#e3ebff,#1c2f63);border-left:8px solid var(--blue)}
+.card{margin-top:22px;background:var(--card);border:3px solid var(--line);border-radius:20px;padding:18px;display:none}
+.card.on{display:block}
+.top{display:flex;gap:16px;align-items:flex-start}
+.thumb{width:96px;height:128px;flex:none;border-radius:10px;background:var(--line);object-fit:cover;display:grid;place-items:center;color:var(--soft);font-size:15px;text-align:center;overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.isbn{font-size:24px;font-weight:700;letter-spacing:.05em;margin:0}
+label{display:block;font-weight:700;margin:14px 0 6px}
+.field{width:100%;min-height:60px;border:3px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.row>*{flex:1 1 180px}
+.check{background:var(--bg);color:var(--blue);border-color:var(--blue)}
+.sumbox{margin-top:24px;padding:16px 18px;border-radius:16px;background:var(--card);border:3px solid var(--line)}
+.sumbox:empty{display:none}
+.sumbox .big{font-size:28px;font-weight:700;margin:0;line-height:1.2}
+.sumbox p{margin:4px 0 0}
+.dt td.pic{width:132px}
+.dt .bigthumb{padding:0;min-height:0;border:2px solid transparent;border-radius:10px;background:none;cursor:zoom-in;display:block}
+.dt .bigthumb:hover{border-color:var(--blue)}
+.dt .rotthumb{min-height:36px;width:120px;margin-top:6px;font-size:15px;padding:2px 8px}
+.viewer{position:fixed;inset:0;background:#000c;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px}
+.viewer img{max-width:min(92vw,700px);max-height:78vh;object-fit:contain;background:#fff;border-radius:10px;box-shadow:0 10px 40px #000a}
+.viewer .row{max-width:520px;width:100%}
+.unused::after{content:"↻";position:absolute;right:-4px;bottom:-4px;background:var(--ink);color:var(--bg);border-radius:50%;width:20px;height:20px;font-size:14px;line-height:20px;text-align:center;opacity:.85}
+.cpick:empty{display:none}
+.cpick{margin-top:12px;padding:12px;border:3px solid var(--blue);border-radius:16px;background:var(--bg)}
+.cpick .cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:8px}
+.cpick .cgrid button{flex-direction:column;justify-content:flex-start;gap:6px;min-height:0;padding:8px;background:var(--card);color:var(--ink);border-color:var(--line);font-weight:400;font-size:14px;line-height:1.25}
+.cpick .cgrid button:hover{border-color:var(--blue)}
+.cpick img{width:100%;aspect-ratio:3/4;object-fit:contain;background:#fff;border-radius:8px}
+.cpick b{font-size:15px}
+.searchBy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
+.searchBy span{font-weight:700;color:var(--soft);font-size:18px}
+.searchBy button{min-height:52px;background:var(--bg);color:var(--ink);border-color:var(--line);font-size:18px;padding:6px 16px}
+.searchBy button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#notFound.hide{display:none!important}
+.dt tr.pr td{background:var(--card);padding:10px 12px 16px}
+.dt tr.pr .pgrid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.prt{font-weight:700;margin:6px 0 2px}
+.conds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:6px}
+.conds button{min-height:76px;flex-direction:column;gap:2px;background:var(--bg);color:var(--ink);border-color:var(--line);font-size:20px;line-height:1.15}
+.conds button small{font-weight:400;font-size:15px;color:var(--soft)}
+.conds button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.conds button[aria-pressed=true] small{color:var(--bg)}
+.pgroup{margin-top:12px}.pgroup h3{font-size:18px;margin:0 0 6px;color:var(--soft);font-weight:700}
+.pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pgrid .btn{min-height:60px;font-size:19px;padding:8px 10px}
+.pgroup.best .btn{background:var(--blue);color:#fff}
+.step{font-size:18px;color:var(--soft);margin:18px 0 4px}
+.piles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px}
+.piles button{min-height:96px;flex-direction:column;gap:2px;font-size:22px;line-height:1.15}
+.piles small{font-weight:400;font-size:16px}
+.p-sell{background:var(--blue);color:#fff}.p-lot{background:var(--sun);color:#0d1f45}.p-donate{background:var(--grey);color:#fff}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tabs button{flex:none;min-height:56px;background:var(--card);color:var(--ink);border-color:var(--line);font-size:19px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+ul.list{list-style:none;margin:12px 0 0;padding:0}
+.item{display:flex;gap:14px;padding:14px 0;border-bottom:2px solid var(--line);align-items:flex-start}
+.item .thumb{width:64px;height:86px;font-size:13px}
+.item .t{font-weight:700;margin:0;line-height:1.25}
+.item .s{margin:2px 0 8px;color:var(--soft);font-size:17px}
+.item .acts{display:flex;gap:8px;flex-wrap:wrap}
+.item select{min-height:52px;border:3px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:4px 8px;font-size:18px}
+.item button{min-height:52px;font-size:18px;padding:6px 14px}
+.rm{background:var(--bg);color:var(--red);border-color:var(--red)}
+.rm.sure{background:var(--red);color:#fff}
+.tag{display:inline-block;padding:0 10px;border-radius:99px;font-size:15px;font-weight:700;vertical-align:2px}
+.tag.sell{background:var(--blue);color:#fff}.tag.lot{background:var(--sun);color:#0d1f45}.tag.donate{background:var(--grey);color:#fff}
+.empty{color:var(--soft);padding:18px 0}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(600px,calc(100% - 24px));background:var(--ink);color:var(--bg);border-radius:16px;padding:12px 12px 12px 18px;display:none;align-items:center;gap:12px;font-size:20px;box-shadow:0 8px 24px #0005;z-index:5}
+.toast.on{display:flex}.toast span{flex:1}
+.toast button{min-height:56px;background:var(--sun);color:#0d1f45}
+.live{position:fixed;inset:0;background:#000;z-index:10;display:flex;flex-direction:column}
+.live video{flex:1;width:100%;min-height:0;object-fit:cover}
+.liveBox{position:absolute;left:8%;right:8%;top:32%;height:22%;border:4px solid var(--sun);border-radius:18px;box-shadow:0 0 0 2000px #0006;pointer-events:none}
+.liveBox.hit{border-color:#2aa84a}
+.liveHint{position:absolute;left:0;right:0;top:calc(32% - 72px);margin:0;padding:0 20px;text-align:center;color:#fff;font-size:21px;font-weight:700;text-shadow:0 2px 6px #000}
+.liveBtns{display:flex;flex-wrap:wrap;gap:10px;padding:14px;background:#000}
+.liveBtns button{flex:1 1 140px}
+#liveCancel{background:var(--red);color:#fff}
+body.pc .wrap{max-width:1500px}
+body.pc .scan{display:none}
+.pconly{display:block;margin-top:20px;padding:16px 18px;border-radius:16px;background:var(--card);border:3px solid var(--line)}
+.pconly .btn{display:flex;width:100%;background:var(--blue);color:#fff;font-size:22px;margin-bottom:8px}
+.boxbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:8px 0 18px}
+.boxcard{border:3px solid var(--line);border-radius:16px;padding:12px 14px;background:var(--card)}
+.boxcard .bn{font-size:40px;font-weight:800;line-height:1.1}
+.boxcard .bp{font-size:18px;color:var(--soft)}
+.boxcard button{width:100%;margin-top:10px;min-height:52px;font-size:18px}
+.boxcard button.sure{background:#c0392b;color:#fff;border-color:#c0392b}
+body:not(.pc) .boxbar{grid-template-columns:repeat(3,1fr);gap:8px}
+body:not(.pc) .boxcard{padding:8px 8px 10px;border-radius:12px;text-align:center}
+body:not(.pc) .boxcard .bn{font-size:34px}
+body:not(.pc) .boxcard .bp{font-size:14px}
+body:not(.pc) .boxcard button{min-height:52px;font-size:15px;padding:4px 6px;line-height:1.15}
+.boxtag{display:inline-block;font-weight:800;border:2px solid var(--ink);border-radius:8px;padding:0 6px;margin-right:6px}
+.dt td.bx{min-width:86px}.dt td.bx input{text-transform:uppercase;font-weight:700}
+#boxList h3,#trashBox h3{margin:0 0 6px;font-size:22px}
+table.boxes{width:100%;border-collapse:collapse;font-size:18px}
+table.boxes td,table.boxes th{padding:8px 6px;border-top:2px solid var(--line);text-align:left}
+table.boxes button{min-height:46px;font-size:17px}
+table.boxes .printbox{background:var(--blue);color:#fff;border-color:var(--blue)}
+#trashBox h3{margin:0 0 6px;font-size:22px}
+ul.trash{list-style:none;margin:0;padding:0}
+ul.trash li{display:flex;align-items:center;gap:14px;padding:10px 0;border-top:2px solid var(--line)}
+ul.trash .thumb{width:60px;height:80px;font-size:12px;border-radius:6px;background:#fff}
+ul.trash .thumb img{object-fit:contain}
+ul.trash .s{color:var(--soft);font-size:16px}
+ul.trash button{min-height:50px;font-size:18px;white-space:nowrap}
+.copyrow{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+.deskbar{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.deskbar #deskSearch{flex:1 1 320px}.deskbar select{flex:0 1 240px}
+.scroll{overflow-x:auto}
+.dt{width:100%;border-collapse:collapse;font-size:18px;margin-top:6px}
+.dt th{text-align:left;font-size:16px;color:var(--soft);padding:8px 6px;border-bottom:3px solid var(--line);white-space:nowrap}
+.dt td{padding:6px;border-bottom:2px solid var(--line);vertical-align:middle}
+.dt tr:hover td{background:var(--card)}
+.dt .thumb{width:120px;height:160px;font-size:14px;border-radius:8px;background:#fff}
+.dt .thumb img{object-fit:contain}
+body.pc .card .top .thumb{width:150px;height:200px}
+.dt input,.dt select{font:inherit;width:100%;min-height:46px;border:2px solid transparent;border-radius:10px;background:transparent;color:var(--ink);padding:4px 8px}
+.dt input:hover,.dt select:hover{border-color:var(--line)}
+.dt input:focus{border-color:var(--blue);background:var(--bg)}
+.dt td.t{min-width:260px}.dt td.p{min-width:100px}.dt td.pl{min-width:140px}
+.dt td.st{min-width:170px}
+.dt td.n,.dt td.d{white-space:nowrap;color:var(--soft);font-size:16px}
+.dt .saved{outline:3px solid #2aa84a;outline-offset:-3px}
+.dt button{min-height:46px;font-size:16px;padding:4px 12px}
+.help{margin-top:36px;font-size:18px;color:var(--soft)}
+.help b{color:var(--ink)}
+.busy{opacity:.6;pointer-events:none}
+.hide{display:none!important}
+@media(max-width:420px){h1{font-size:32px}.scan{font-size:26px}.piles button{font-size:19px}}
+@media(prefers-reduced-motion:reduce){.scan:active{transform:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Book Sorter</h1>
+  <p id="totals">Scan a book to get started.</p>
+</div></header>
+
+<main class="wrap">
+  <button class="scan" id="scanBtn" type="button">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M6 14V8h6M36 8h6v6M42 34v6h-6M12 40H6v-6"/><path d="M14 16v16M19 16v16M24 16v16M29 16v16M34 16v16" stroke-width="2.5"/></svg>
+    Scan a Book
+  </button>
+  <input type="file" id="scanFile" accept="image/*" capture="environment" class="hide">
+  <input type="file" id="coverFile" accept="image/*" capture="environment" class="hide">
+
+  <form class="or" id="typeForm">
+    <input id="typed" autocomplete="off" placeholder="Or type the number or a title" aria-label="Type the book number or a book title">
+    <button class="ghost" type="submit">Go</button>
+  </form>
+
+  <p class="msg" id="msg" role="status"></p>
+
+  <section class="card" id="titleCheck" aria-label="Price check by title">
+    <p class="step" style="margin-top:0">Price check by title</p>
+    <p class="isbn" id="tcTitle" style="font-size:22px;letter-spacing:0"></p>
+    <div id="tcLinks"></div>
+    <div class="row">
+      <button type="button" id="tcAdd" class="p-sell">Add this book to my list</button>
+      <button class="ghost" type="button" id="tcClose">Close</button>
+    </div>
+  </section>
+
+  <section class="card" id="card" aria-label="This book">
+    <div class="top">
+      <div class="thumb" id="cThumb">No photo</div>
+      <div>
+        <p class="step" style="margin-top:0">Book number</p>
+        <p class="isbn" id="cIsbn"></p>
+        <p id="cDupe" class="hide" style="margin:6px 0 0;color:var(--red);font-weight:700"></p>
+      </div>
+    </div>
+
+    <label for="cTitle">Title (optional)</label>
+    <input class="field" id="cTitle" autocomplete="off" placeholder="Type the title, or use the button below">
+    <div class="row">
+      <button class="ghost" type="button" id="findCover">Find the cover</button>
+      <button class="ghost" type="button" id="coverBtn">Take my own cover photo</button>
+      <button class="ghost hide" type="button" id="rotBtn">Turn picture ↻</button>
+    </div>
+    <div class="cpick" id="coverPick"></div>
+
+    <p class="msg bad hide" id="notFound" style="display:block">This book isn't in the book databases. Type the title from the front cover above, and the price buttons will search by title.</p>
+    <p class="step">Step 1 — See what it's worth</p>
+    <div class="searchBy" id="searchBy" role="group" aria-label="Search by">
+      <span>Search by:</span>
+      <button type="button" data-m="num" aria-pressed="true">Book number</button>
+      <button type="button" data-m="title" aria-pressed="false">Title</button>
+    </div>
+    <p class="step hide" id="titleNeeded" style="color:var(--red)">Type the title in the box above to search by title.</p>
+    <div id="priceLinks"></div>
+    <div class="row hide">
+      <a class="btn check" id="lEbay" target="_blank" rel="noopener">eBay sold prices</a>
+      <a class="btn check" id="lScout" target="_blank" rel="noopener">BookScouter offers</a>
+    </div>
+    <label for="cSet">Set or series (optional)</label>
+    <input class="field" id="cSet" list="setNames" autocomplete="off" placeholder="Like Origami Yoda — same name on each book in the set">
+    <div id="cBoxRow" class="hide">
+      <label for="cBox">Box</label>
+      <input class="field" id="cBox" maxlength="5" autocomplete="off" style="max-width:9em;text-transform:uppercase;font-weight:700">
+    </div>
+    <label for="cPrice">Price to ask (optional)</label>
+    <input class="field" id="cPrice" inputmode="decimal" autocomplete="off" placeholder="$">
+
+    <p class="step">Condition of our copy</p>
+    <div class="conds" id="conds" role="group" aria-label="Condition">
+      <button type="button" data-c="likenew" aria-pressed="false">Like New<small>no marks at all</small></button>
+      <button type="button" data-c="verygood" aria-pressed="false">Very Good<small>light wear</small></button>
+      <button type="button" data-c="good" aria-pressed="false">Good<small>worn, all pages there</small></button>
+      <button type="button" data-c="acceptable" aria-pressed="false">Acceptable<small>writing, tears or stains</small></button>
+    </div>
+
+    <p class="step" id="pileStep">Step 2 — Put it in a pile</p>
+    <div class="piles">
+      <button type="button" class="p-sell" data-pile="sell">Sell<small>by itself</small></button>
+      <button type="button" class="p-lot" data-pile="lot">Lot<small>with others</small></button>
+      <button type="button" class="p-donate" data-pile="donate">Donate<small>or give away</small></button>
+    </div>
+    <div class="row"><button class="ghost" type="button" id="skipBtn">Cancel this book</button>
+      <button class="rm hide" type="button" id="delBtn">Delete this book</button></div>
+  </section>
+
+  <h2>Boxes you're packing</h2>
+  <div class="boxbar" id="boxBar"></div>
+
+  <h2>Your piles</h2>
+  <div class="tabs" role="group" aria-label="Show pile">
+    <button type="button" data-tab="all" aria-pressed="true">All</button>
+    <button type="button" data-tab="sell" aria-pressed="false">Sell</button>
+    <button type="button" data-tab="lot" aria-pressed="false">Lot</button>
+    <button type="button" data-tab="donate" aria-pressed="false">Donate</button>
+  </div>
+  <p class="msg" id="syncNote" role="status"></p>
+  <ul class="list" id="list"></ul>
+  <div id="desk" class="hide">
+    <div class="deskbar">
+      <input id="deskSearch" class="field" placeholder="Search titles or numbers" aria-label="Search the list">
+      <select id="deskSort" class="field" aria-label="Sort by">
+        <option value="added">Newest first</option>
+        <option value="box">By box</option>
+        <option value="title">Title A–Z</option>
+        <option value="set">Sets together</option>
+        <option value="pile">Pile</option>
+        <option value="price">Price, high to low</option>
+      </select>
+    </div>
+    <p class="step">Click any title or price to change it — it saves by itself when you click away. Click a cover to see it bigger; use ↻ Turn if it's sideways.<br><b>Series or same author?</b> Type the same name in the <b>Set</b> box of each book (like <i>Origami Yoda</i>) and they'll be listed on eBay together as one set.</p>
+    <div class="scroll"><table class="dt" id="deskTable">
+      <thead><tr><th></th><th>Title</th><th>Book number</th><th>Box</th><th>Pile</th><th>Set</th><th>Condition</th><th>Price</th><th>Added</th><th></th><th></th></tr></thead>
+      <tbody id="deskBody"></tbody>
+    </table></div>
+  </div>
+
+  <div class="sumbox" id="sumBox"></div>
+  <div class="row" style="margin-top:20px">
+    <button type="button" class="ghost" data-dl="export.csv" data-name="books.csv">Download list as a spreadsheet</button>
+  </div>
+  <div class="pconly" id="boxList"></div>
+  <div class="pconly" id="trashBox"></div>
+  <div class="ebaybox pconly">
+    <button type="button" class="btn" data-dl="ebay-drafts.csv" data-name="ebay-drafts.csv">Make eBay drafts file</button>
+    <p class="step">Makes one eBay draft for each book in the <b>Sell</b> pile, one draft for each <b>Set</b>, and one draft for the rest of the <b>Lot</b> pile. Then on eBay go to <b>Seller Hub → Reports → Uploads → Upload template</b> and pick this file. The books show up under <b>Drafts</b>. Nothing goes live until you open each draft, add your photos, check it, and click <b>List it</b>.</p>
+  </div>
+
+  <div class="pconly" id="backupBox">
+    <h3 style="margin:0 0 6px;font-size:22px">Backup</h3>
+    <p class="step">The book list lives only on this phone. Save a backup file now and then (and before getting a new phone) and keep it in Google Drive or email it to yourself.</p>
+    <div class="row">
+      <button type="button" class="btn" id="backupBtn">Save a backup file</button>
+      <button type="button" class="ghost" id="restoreBtn">Load a backup file</button>
+    </div>
+    <input type="file" id="restoreFile" accept=".json,application/json" class="hide">
+    <p class="step" id="backupNote"></p>
+  </div>
+
+  <div class="help">
+    <p><b>How to scan:</b> tap <b>Scan a Book</b> and hold the barcode on the back inside the yellow box. It beeps when it reads it. If your phone takes a picture instead, hold it close so the barcode fills most of the screen.</p>
+    <p><b>Rule of thumb:</b> if eBay shows it sold for under about $8, it usually goes in a <b>Lot</b> with similar books. If BookScouter offers nothing, it's a good one to <b>Donate</b>.</p>
+  </div>
+</main>
+
+<div class="live hide" id="live" role="dialog" aria-label="Scanning">
+  <video id="liveVideo" playsinline muted></video>
+  <div class="liveBox" aria-hidden="true"></div>
+  <p class="liveHint" id="liveHint">Point the camera at the barcode on the back of the book</p>
+  <div class="liveBtns">
+    <button type="button" id="liveTorch" class="ghost hide">Light</button>
+    <button type="button" id="livePhoto" class="ghost">Take a photo instead</button>
+    <button type="button" id="liveCancel">Cancel</button>
+  </div>
+</div>
+
+<div class="viewer hide" id="viewer" role="dialog" aria-label="Cover picture">
+  <img id="viewerImg" alt="Cover picture">
+  <div class="row">
+    <button type="button" id="viewerTurn" class="ghost">↻ Turn picture</button>
+    <button type="button" id="viewerClose">Close</button>
+  </div>
+</div>
+
+<datalist id="setNames"></datalist>
+<div class="toast" id="toast" role="status"><span id="toastText"></span><button type="button" id="undoBtn">Undo</button></div>
+
+<script>if('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
+<script src="local.js"></script>
+<script src="zxing.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const PILES = {sell:'Sell', lot:'Lot', donate:'Donate'};
+const CONDS = {likenew:'Like New', verygood:'Very Good', good:'Good', acceptable:'Acceptable'};
+/* Phones (Android/iPhone) get the scan-and-sort screen with a view-only list.
+   Windows and Mac computers get the full editing table. */
+const PC = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const priceNum = p => parseFloat(String(p||'').replace(/[^0-9.]/g,'')) || 0;
+const okSrc = s => /^(data:image\/|https:\/\/covers\.openlibrary\.org\/|https:\/\/books\.google\.com\/)/.test(String(s||''));
+if(PC){
+  document.body.classList.add('pc');
+  document.getElementById('list').classList.add('hide');
+  document.getElementById('desk').classList.remove('hide');
+  document.querySelector('.help').innerHTML = '<p><b>On this computer</b> you can type a book number or a title above to add a book, and fix any title, price or pile in the table. Scanning is done on the phones.</p>';
+}
+let items = [], curBoxes = {}, cur = null, tab = 'all', lastSaved = null, lastDeleted = null, trash = [], toastTimer = 0, busy = false;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- ISBN helpers ---------- */
+const clean = s => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+function ok13(d){ if(!/^\d{13}$/.test(d)) return false; let t=0; for(let i=0;i<13;i++) t += +d[i]*(i%2?3:1); return t%10===0; }
+function ok10(d){ if(!/^\d{9}[\dX]$/.test(d)) return false; let t=0; for(let i=0;i<10;i++) t += (d[i]==='X'?10:+d[i])*(10-i); return t%11===0; }
+function to13(d10){ const b='978'+d10.slice(0,9); let t=0; for(let i=0;i<12;i++) t += +b[i]*(i%2?3:1); return b+((10-t%10)%10); }
+function normalize(raw){
+  const d = clean(raw);
+  if(ok13(d)) return {isbn:d, good:/^97[89]/.test(d)};
+  if(ok10(d)) return {isbn:to13(d), good:true};
+  return null;
+}
+
+/* ---------- messages ---------- */
+function say(text, kind){ const m=$('msg'); m.textContent=text; m.className='msg'+(text?' on '+(kind||'ok'):''); }
+function toast(text, undo){
+  $('toastText').textContent = text; $('undoBtn').classList.toggle('hide', !undo);
+  $('toast').classList.add('on'); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('on'), 7000);
+}
+
+/* ---------- images ---------- */
+async function loadImage(file){
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width*scale); c.height = Math.round(bmp.height*scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c;
+}
+function thumbOf(canvas){
+  const w = Math.min(360, canvas.width), h = Math.round(canvas.height * w / canvas.width);
+  const t = document.createElement('canvas'); t.width = w; t.height = h;
+  t.getContext('2d').drawImage(canvas, 0, 0, w, h);
+  return t.toDataURL('image/jpeg', 0.65);
+}
+async function readBarcode(canvas){
+  const found = [];
+  if('BarcodeDetector' in window){
+    try{
+      const det = new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']});
+      (await det.detect(canvas)).forEach(b => found.push(b.rawValue));
+    }catch(e){}
+  }
+  if(!found.length && window.ZXing){
+    try{
+      const hints = new Map(); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+      const r = new ZXing.BrowserMultiFormatReader(hints);
+      const res = await r.decodeFromImageUrl(canvas.toDataURL('image/jpeg', 0.92));
+      found.push(res.getText());
+    }catch(e){}
+  }
+  return found.map(normalize).filter(Boolean).sort((a,b) => b.good - a.good)[0] || null;
+}
+/* turn a picture a quarter turn clockwise; returns a new small JPEG (data: picture) */
+function rotatePic(src){
+  return new Promise((res, rej) => {
+    const im = new Image();
+    if(!src.startsWith('data:')) im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      try{
+        const k = Math.min(1, 480 / Math.max(im.naturalWidth, im.naturalHeight));
+        const w = Math.round(im.naturalWidth * k), h = Math.round(im.naturalHeight * k);
+        const c = document.createElement('canvas'); c.width = h; c.height = w;
+        const g = c.getContext('2d'); g.translate(h, 0); g.rotate(Math.PI / 2); g.drawImage(im, 0, 0, w, h);
+        res(c.toDataURL('image/jpeg', 0.75));
+      }catch(e){ rej(e); }
+    };
+    im.onerror = rej;
+    im.src = src;
+  });
+}
+function setThumb(el, src){
+  if(el.id === 'cThumb') $('rotBtn').classList.toggle('hide', !(src && okSrc(src)));
+  el.textContent = '';
+  if(src && /^(data:image\/|https:\/\/covers\.openlibrary\.org\/|https:\/\/books\.google\.com\/)/.test(src)){
+    const im = new Image(); im.alt = ''; im.src = src;
+    im.onerror = () => { el.textContent = 'No photo'; };
+    el.appendChild(im);
+  } else el.textContent = 'No photo';
+}
+
+/* ---------- price-check links (by book number or by title) ---------- */
+const E = encodeURIComponent;
+// [name, url by book number, url by title]; null = that site can't search that way
+const PRICE_GROUPS = [
+  {title:'What it really sold for (best guide)', best:true, sites:[
+    ['eBay — sold', i => 'https://www.ebay.com/sch/i.html?_nkw=' + i + '&LH_Sold=1&LH_Complete=1', t => 'https://www.ebay.com/sch/i.html?_nkw=' + E(t) + '&LH_Sold=1&LH_Complete=1&_sacat=267'],
+  ]},
+  {title:'Cash offers if you mail it in', sites:[
+    ['BookScouter', i => 'https://bookscouter.com/book/' + i, null],
+  ]},
+  {title:'What other sellers are asking', sites:[
+    ['eBay — for sale', i => 'https://www.ebay.com/sch/i.html?_nkw=' + i, t => 'https://www.ebay.com/sch/i.html?_nkw=' + E(t) + '&_sacat=267'],
+    ['PangoBooks', i => 'https://pangobooks.com/search?q=' + i, t => 'https://pangobooks.com/search?q=' + E(t)],
+    ['Amazon', i => 'https://www.amazon.com/s?k=' + i + '&i=stripbooks', t => 'https://www.amazon.com/s?k=' + E(t) + '&i=stripbooks'],
+    ['AbeBooks', i => 'https://www.abebooks.com/servlet/SearchResults?isbn=' + i, t => 'https://www.abebooks.com/servlet/SearchResults?kn=' + E(t)],
+    ['ThriftBooks', i => 'https://www.thriftbooks.com/browse/?b.search=' + i, t => 'https://www.thriftbooks.com/browse/?b.search=' + E(t)],
+    ['BookFinder', i => 'https://www.bookfinder.com/isbn/' + i + '/', null],
+  ]},
+  {title:'Local and app sellers (always by title)', sites:[
+    ['Mercari', null, t => 'https://www.mercari.com/search/?keyword=' + E(t + ' book')],
+    ['Facebook Marketplace', null, t => 'https://www.facebook.com/marketplace/search/?query=' + E(t + ' book')],
+  ]},
+];
+const cleanTitle = t => String(t || '').split(' — ')[0].trim();
+/* mode 'num' or 'title'. Sites that can't search the chosen way fall back to the other way when they can. */
+function priceButtons(isbn, title, mode){
+  const t = cleanTitle(title);
+  return PRICE_GROUPS.map(g => {
+    const links = g.sites.map(([name, byNum, byTitle]) => {
+      let href = '';
+      if(mode === 'title' && t && byTitle) href = byTitle(t);
+      else if(isbn && byNum) href = byNum(isbn);
+      else if(t && byTitle) href = byTitle(t);
+      return href ? `<a class="btn check" target="_blank" rel="noopener" href="${esc(href)}">${esc(name)}</a>` : '';
+    }).join('');
+    return links ? `<div class="pgroup${g.best ? ' best' : ''}"><h3>${esc(g.title)}</h3><div class="pgrid">${links}</div></div>` : '';
+  }).join('');
+}
+let priceMode = 'num', notFound = false;
+function setPriceMode(m){
+  priceMode = m;
+  document.querySelectorAll('#searchBy button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
+  drawPriceLinks();
+}
+function drawPriceLinks(){
+  if(!cur) return;
+  const t = cleanTitle($('cTitle').value);
+  $('titleNeeded').classList.toggle('hide', !(priceMode === 'title' && !t));
+  $('priceLinks').innerHTML = priceButtons(cur.isbn, t, priceMode);
+}
+document.querySelectorAll('#searchBy button').forEach(b => b.onclick = () => setPriceMode(b.dataset.m));
+$('cTitle').addEventListener('input', () => {
+  if(notFound && priceMode !== 'title' && cleanTitle($('cTitle').value)) setPriceMode('title'); else drawPriceLinks();
+});
+
+/* top box: a title typed instead of a number */
+function showTitleCheck(t){
+  $('tcTitle').textContent = t;
+  $('tcLinks').innerHTML = priceButtons('', t, 'title');
+  $('titleCheck').classList.add('on');
+  $('titleCheck').scrollIntoView({behavior:'smooth', block:'start'});
+}
+$('tcClose').onclick = () => $('titleCheck').classList.remove('on');
+
+/* ---------- cover finder: shows matching covers, tap one ---------- */
+async function coverPicker(box, title, onPick){
+  const t = cleanTitle(title);
+  if(!t){ box.innerHTML = '<p class="step" style="margin:0;color:var(--red)">Type the title first, then tap Find the cover.</p>'; return; }
+  box.innerHTML = '<p class="step" style="margin:0">Looking for covers of "' + esc(t) + '"…</p>';
+  let list = [];
+  try{ const r = await fetch('api/covers?q=' + encodeURIComponent(t)); if(r.ok) list = await r.json(); }catch(e){}
+  if(!Array.isArray(list) || !list.length){
+    box.innerHTML = '<p class="step" style="margin:0">No covers found for that title. Try fewer words, or use Take my own cover photo.</p><div class="row"><button type="button" class="ghost cpClose">Close</button></div>';
+    box.querySelector('.cpClose').onclick = () => { box.innerHTML = ''; onPick(null); };
+    return;
+  }
+  box.innerHTML = '<p class="step" style="margin:0"><b>Tap the cover that matches your book</b></p><div class="cgrid">' +
+    list.filter(c => okSrc(c.cover)).map((c, n) => `<button type="button" data-n="${n}"><img src="${esc(c.cover)}" alt="" loading="lazy"><b>${esc(c.title)}</b>${esc(c.author)}${c.year ? ' · ' + esc(c.year) : ''}</button>`).join('') +
+    '</div><div class="row"><button type="button" class="ghost cpClose">None of these</button></div>';
+  box.querySelectorAll('.cgrid button').forEach(b => b.onclick = () => { const c = list[+b.dataset.n]; box.innerHTML = ''; onPick(c); });
+  box.querySelector('.cpClose').onclick = () => { box.innerHTML = ''; onPick(null); };
+}
+$('findCover').onclick = () => coverPicker($('coverPick'), $('cTitle').value, c => {
+  if(!c || !cur) return;
+  cur.thumb = c.cover; setThumb($('cThumb'), c.cover);
+  if(!$('cTitle').value.trim() && c.title) $('cTitle').value = c.author ? c.title + ' — ' + c.author : c.title;
+  drawPriceLinks();
+});
+$('rotBtn').onclick = async () => {
+  if(!cur || !cur.thumb) return;
+  try{ cur.thumb = await rotatePic(cur.thumb); setThumb($('cThumb'), cur.thumb); }
+  catch(e){ say("Couldn't turn that picture. Try Take my own cover photo instead.", 'bad'); }
+};
+$('tcAdd').onclick = () => openBook('', $('tcTitle').textContent);
+
+/* ---------- current book card ---------- */
+function setCond(c){
+  if(cur) cur.cond = c;
+  document.querySelectorAll('#conds button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === c)));
+}
+document.querySelectorAll('#conds button').forEach(b => b.onclick = () => setCond(cur && cur.cond === b.dataset.c ? '' : b.dataset.c));
+
+async function openBook(isbn, title){
+  cur = {isbn, thumb:'', cond:''}; setCond(''); editMode(false);
+  notFound = false; $('notFound').classList.add('hide'); priceMode = 'num';
+  document.querySelectorAll('#searchBy button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === 'num')));
+  $('titleCheck').classList.remove('on');
+  $('cIsbn').textContent = isbn || 'None — added by title';
+  $('coverPick').innerHTML = '';
+  $('cTitle').value = ''; $('cPrice').value = ''; $('cSet').value = '';
+  setThumb($('cThumb'), '');
+  $('lEbay').href = 'https://www.ebay.com/sch/i.html?_nkw=' + isbn + '&LH_Sold=1&LH_Complete=1';
+  $('lScout').href = 'https://bookscouter.com/book/' + isbn;
+  if(!isbn){
+    $('cDupe').classList.add('hide');
+    $('cTitle').value = title || '';
+    priceMode = 'title';
+    document.querySelectorAll('#searchBy button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === 'title')));
+    $('searchBy').classList.add('hide');
+    drawPriceLinks();
+    $('card').classList.add('on');
+    $('card').scrollIntoView({behavior:'smooth', block:'start'});
+    coverPicker($('coverPick'), title, c => { if(c && cur && !cur.isbn){ cur.thumb = c.cover; setThumb($('cThumb'), c.cover); } });
+    return;
+  }
+  $('searchBy').classList.remove('hide');
+  const dupes = items.filter(i => i.isbn === isbn);
+  $('cDupe').classList.toggle('hide', !dupes.length);
+  if(dupes.length) $('cDupe').textContent = 'You already have ' + dupes.length + ' of these (' + PILES[dupes[0].pile] + ' pile).';
+  drawPriceLinks();
+  $('card').classList.add('on');
+  $('card').scrollIntoView({behavior:'smooth', block:'start'});
+  $('cTitle').placeholder = 'Looking up the title…';
+  try{
+    const r = await fetch('api/lookup/' + isbn);
+    const info = r.ok ? await r.json() : {};
+    if(!cur || cur.isbn !== isbn) return;
+    if(info.title && !$('cTitle').value){ $('cTitle').value = info.author ? info.title + ' — ' + info.author : info.title; drawPriceLinks(); }
+    if(info.cover && !cur.thumb){ cur.thumb = info.cover; setThumb($('cThumb'), info.cover); }
+    if(r.ok && !info.title && !$('cTitle').value){ notFound = true; $('notFound').classList.remove('hide'); }
+  }catch(e){}
+  if(cur && cur.isbn === isbn) $('cTitle').placeholder = 'Type the title here';
+}
+function closeBook(){ cur = null; $('card').classList.remove('on'); }
+
+/* ---------- live scanning (needs a secure page: the phone's Chrome setting) ---------- */
+const canLive = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+let liveStream = null, liveTimer = 0, liveBusy = false, detector = null, zxReader = null, zxHints = null;
+const frame = document.createElement('canvas');
+
+function beep(){
+  try{ const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = 1400; g.gain.value = 0.25; o.connect(g); g.connect(a.destination);
+    o.start(); o.stop(a.currentTime + 0.15); setTimeout(() => a.close(), 400); }catch(e){}
+  try{ navigator.vibrate && navigator.vibrate(120); }catch(e){}
+}
+function stopLive(){
+  clearTimeout(liveTimer); liveTimer = 0;
+  if(liveStream){ liveStream.getTracks().forEach(t => t.stop()); liveStream = null; }
+  $('liveVideo').srcObject = null;
+  $('live').classList.add('hide'); $('live').querySelector('.liveBox').classList.remove('hit');
+}
+async function readFrame(v){
+  if(!v.videoWidth) return null;
+  if(detector){
+    try{ const r = await detector.detect(v); for(const b of r){ const h = normalize(b.rawValue); if(h) return h; } }catch(e){}
+    return null;
+  }
+  if(window.ZXing){
+    // read the middle band of the picture, where the yellow box is
+    const w = v.videoWidth, h = v.videoHeight, sh = Math.round(h * 0.45);
+    frame.width = w; frame.height = sh;
+    frame.getContext('2d', {willReadFrequently:true}).drawImage(v, 0, Math.round((h - sh) / 2), w, sh, 0, 0, w, sh);
+    try{
+      if(!zxReader){ zxReader = new ZXing.MultiFormatReader(); zxHints = new Map();
+        zxHints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8, ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E]);
+        zxHints.set(ZXing.DecodeHintType.TRY_HARDER, true); zxReader.setHints(zxHints); }
+      const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(frame)));
+      return normalize(zxReader.decodeWithState(bmp).getText());
+    }catch(e){ return null; }
+  }
+  return null;
+}
+async function liveLoop(){
+  if(!liveStream) return;
+  if(!liveBusy){
+    liveBusy = true;
+    const hit = await readFrame($('liveVideo'));
+    liveBusy = false;
+    if(hit && liveStream){
+      $('live').querySelector('.liveBox').classList.add('hit'); beep();
+      setTimeout(() => { stopLive(); say(hit.good ? '' : 'That barcode is not a normal book number, but you can still sort it.', hit.good ? '' : 'bad'); openBook(hit.isbn); }, 250);
+      return;
+    }
+  }
+  liveTimer = setTimeout(liveLoop, 120);
+}
+async function startLive(){
+  try{
+    if(!detector && 'BarcodeDetector' in window){
+      try{ const f = await BarcodeDetector.getSupportedFormats(); if(f.includes('ean_13')) detector = new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']}); }catch(e){}
+    }
+    liveStream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}});
+    const v = $('liveVideo'); v.srcObject = liveStream; await v.play();
+    $('live').classList.remove('hide'); say('');
+    const track = liveStream.getVideoTracks()[0];
+    try{ const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if(caps.focusMode && caps.focusMode.includes('continuous')) track.applyConstraints({advanced:[{focusMode:'continuous'}]});
+      $('liveTorch').classList.toggle('hide', !caps.torch);
+      let on = false; $('liveTorch').onclick = () => { on = !on; track.applyConstraints({advanced:[{torch:on}]}).catch(() => {}); };
+    }catch(e){}
+    liveLoop();
+  }catch(err){
+    stopLive();
+    if(err && err.name === 'NotAllowedError') say('The camera was blocked. In Chrome, tap the icon left of the address and allow the Camera, then try again.', 'bad');
+    else { $('scanFile').value = ''; $('scanFile').click(); }
+  }
+}
+$('liveCancel').onclick = stopLive;
+$('livePhoto').onclick = () => { stopLive(); $('scanFile').value = ''; $('scanFile').click(); };
+
+$('scanBtn').onclick = () => {
+  if(canLive) startLive();
+  else { $('scanFile').value = ''; $('scanFile').click(); }
+};
+$('scanFile').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  say('Reading the barcode…'); $('scanBtn').classList.add('busy');
+  try{
+    const hit = await readBarcode(await loadImage(f));
+    if(hit){
+      say(hit.good ? '' : 'That barcode is not a normal book number, but you can still sort it.', hit.good ? '' : 'bad');
+      openBook(hit.isbn);
+    } else say("Couldn't read that barcode. Try again closer and with more light, or type the number under the barcode in the box above.", 'bad');
+  }catch(err){ say('Something went wrong with that photo. Please try again.', 'bad'); }
+  $('scanBtn').classList.remove('busy');
+};
+$('typeForm').onsubmit = e => {
+  e.preventDefault();
+  const raw = $('typed').value.trim();
+  if(!raw) return;
+  const hit = normalize(raw);
+  if(!hit && /[a-z]/i.test(raw)){ say(''); $('typed').blur(); closeBook(); showTitleCheck(raw); return; }
+  if(!hit){ say("That number doesn't look right. It should be 10 or 13 digits — check it and try again. You can also type a book title here.", 'bad'); return; }
+  say(''); $('typed').value = ''; $('typed').blur(); openBook(hit.isbn);
+};
+$('coverBtn').onclick = () => { $('coverFile').value = ''; $('coverFile').click(); };
+$('coverFile').onchange = async e => {
+  const f = e.target.files[0]; if(!f || !cur) return;
+  try{ cur.thumb = thumbOf(await loadImage(f)); setThumb($('cThumb'), cur.thumb); }
+  catch(err){ say("Couldn't use that photo. Please try again.", 'bad'); }
+};
+$('skipBtn').onclick = () => { closeBook(); say(''); window.scrollTo({top:0, behavior:'smooth'}); };
+
+/* ---------- saving (on this phone, see local.js) ---------- */
+async function api(method, path, body){
+  const r = await fetch('api/' + path, {method, headers: body ? {'Content-Type':'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  return r.status === 204 ? null : r.json();
+}
+async function refresh(){
+  if(busy) return;
+  try{
+    const list = await api('GET', 'books');
+    // don't redraw the table while someone is typing in it
+    try{ const bx = await api('GET', 'boxes'); if(bx && bx.sell) curBoxes = bx; }catch(e){}
+    { try{ const t = await api('GET', 'trash'); if(Array.isArray(t)){ trash = t; renderTrash(); } }catch(e){} }
+    if(Array.isArray(list)){ items = list; if(!deskPicking && !(PC && $('deskBody').contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName))) render(); }
+    $('syncNote').className = 'msg';
+  }catch(e){
+    $('syncNote').textContent = "Couldn't open the book list saved on this phone. Close the app and open it again.";
+    $('syncNote').className = 'msg on bad';
+  }
+}
+async function put(item){ busy = true; try{ await api('PUT', 'books/' + encodeURIComponent(item.id), item); } finally { busy = false; } await refresh(); }
+async function remove(id){ busy = true; try{ await api('DELETE', 'books/' + encodeURIComponent(id)); } finally { busy = false; } await refresh(); }
+
+document.querySelectorAll('.piles button').forEach(b => b.onclick = async () => {
+  if(!cur) return;
+  const added = cur.added || Date.now();
+  const item = {id: cur.id || ((cur.isbn || 'T') + '-' + added), isbn: cur.isbn, title: $('cTitle').value.trim().slice(0,200),
+    price: $('cPrice').value.trim().slice(0,20), pile: b.dataset.pile, cond: cur.cond || '', thumb: cur.thumb || '', added,
+    set: $('cSet').value.trim().replace(/\s+/g,' ').slice(0,60),
+    box: cur.id && cur.pile === b.dataset.pile ? $('cBox').value.trim().toUpperCase() : ''};
+  const editing = !!cur.id;
+  b.parentElement.classList.add('busy');
+  try{
+    await put(item);
+    lastSaved = editing ? null : item; lastDeleted = null;
+    const saved = items.find(x => x.id === item.id), box = (saved && saved.box) || curBoxes[item.pile] || '';
+    toast((editing ? 'Changes saved. ' : 'Saved to ' + PILES[item.pile] + '. ') + (box ? (editing ? 'It goes in box ' : 'Put it in box ') + box + '.' : ''), !editing);
+    closeBook(); say('');
+    window.scrollTo({top:0, behavior:'smooth'});
+  }catch(err){ say("Couldn't save that book. Please try again.", 'bad'); }
+  b.parentElement.classList.remove('busy');
+});
+$('undoBtn').onclick = async () => {
+  if(lastDeleted){
+    const id = lastDeleted; lastDeleted = null;
+    try{ await restore(id); toast('Book is back.', false); }catch(e){ toast("Couldn't undo. Look in Recently deleted at the bottom.", false); }
+    return;
+  }
+  if(!lastSaved) return;
+  const it = lastSaved; lastSaved = null;
+  try{ await remove(it.id); lastDeleted = null; toast('Undone.', false); }catch(e){ toast("Couldn't undo.", false); }
+};
+async function restore(id){
+  busy = true;
+  try{ await api('POST', 'restore/' + encodeURIComponent(id)); } finally { busy = false; }
+  await refresh();
+}
+
+/* ---------- list ---------- */
+function render(){
+  const counts = {sell:0, lot:0, donate:0};
+  items.forEach(i => { if(counts[i.pile] != null) counts[i.pile]++; });
+  const total = items.length;
+  $('totals').textContent = total ? total + ' books sorted — ' + counts.sell + ' to sell, ' + counts.lot + ' for lots, ' + counts.donate + ' to donate.' : 'Scan a book to get started.';
+  document.querySelectorAll('.tabs button').forEach(b => {
+    const k = b.dataset.tab;
+    b.textContent = (k === 'all' ? 'All' : PILES[k]) + ' (' + (k === 'all' ? total : counts[k]) + ')';
+    b.setAttribute('aria-pressed', String(k === tab));
+  });
+  const show = items.filter(i => tab === 'all' || i.pile === tab).sort((a,b) => (b.added||0) - (a.added||0));
+  renderSums(); renderBoxes();
+  $('setNames').innerHTML = [...new Set(items.map(i => (i.set || '').trim()).filter(Boolean))].sort().map(n => `<option value="${esc(n)}">`).join('');
+  if(PC){ renderDesk(show); return; }
+  $('list').innerHTML = show.length ? show.map(i => `
+    <li class="item" data-id="${esc(i.id)}">
+      <div class="thumb">${okSrc(i.thumb) ? `<img src="${esc(i.thumb)}" alt="">` : 'No photo'}</div>
+      <div style="flex:1">
+        <p class="t">${i.box ? `<span class="boxtag">${esc(i.box)}</span>` : ''}${esc(i.title || 'No title')} <span class="tag ${esc(i.pile)}">${esc(PILES[i.pile] || '')}</span></p>
+        <p class="s">${i.isbn ? esc(i.isbn) : 'No number'}${CONDS[i.cond] ? ' · ' + CONDS[i.cond] : ''}${i.price ? ' · ' + esc(i.price) : ''}${i.set ? ' · Set: ' + esc(i.set) : ''}</p>
+      </div>
+    </li>`).join('') : `<li class="empty">${tab === 'all' ? 'No books yet. Tap Scan a Book above.' : 'Nothing in this pile yet.'}</li>`;
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+function editMode(on){
+  $('cBoxRow').classList.toggle('hide', !on); $('delBtn').classList.toggle('hide', !on);
+  $('skipBtn').textContent = on ? 'Close without saving' : 'Cancel this book';
+  $('pileStep').textContent = on ? 'Tap a pile to save your changes' : 'Step 2 — Put it in a pile';
+}
+function editBook(id){
+  const it = items.find(x => x.id === id); if(!it) return;
+  cur = {id: it.id, added: it.added, pile: it.pile, isbn: it.isbn || '', thumb: it.thumb || '', cond: ''};
+  setCond(it.cond || ''); editMode(true);
+  notFound = false; $('notFound').classList.add('hide'); $('titleCheck').classList.remove('on'); $('coverPick').innerHTML = '';
+  $('cIsbn').textContent = it.isbn || 'None — added by title'; $('cDupe').classList.add('hide');
+  $('cTitle').value = it.title || ''; $('cPrice').value = it.price || ''; $('cSet').value = it.set || ''; $('cBox').value = it.box || '';
+  setThumb($('cThumb'), it.thumb || '');
+  priceMode = it.isbn ? 'num' : 'title';
+  document.querySelectorAll('#searchBy button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === priceMode)));
+  $('searchBy').classList.toggle('hide', !it.isbn);
+  $('lEbay').href = 'https://www.ebay.com/sch/i.html?_nkw=' + (it.isbn || '') + '&LH_Sold=1&LH_Complete=1';
+  $('lScout').href = 'https://bookscouter.com/book/' + (it.isbn || '');
+  drawPriceLinks();
+  $('card').classList.add('on'); $('card').scrollIntoView({behavior:'smooth', block:'start'});
+}
+$('list').addEventListener('click', e => { const li = e.target.closest('li.item'); if(li) editBook(li.dataset.id); });
+$('delBtn').onclick = async () => {
+  const b = $('delBtn'); if(!cur || !cur.id) return;
+  if(!b.classList.contains('sure')){ b.classList.add('sure'); b.textContent = 'Tap again to delete';
+    setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Delete this book'; }, 4000); return; }
+  b.classList.remove('sure'); b.textContent = 'Delete this book';
+  const id = cur.id;
+  try{ await remove(id); lastSaved = null; lastDeleted = id; closeBook(); toast('Deleted.', true); window.scrollTo({top:0, behavior:'smooth'}); }
+  catch(err){ toast("Couldn't delete it.", false); }
+};
+
+/* ---------- files made on the phone ---------- */
+function saveFile(name, text, type){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: type || 'text/plain'}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-dl]'); if(!b) return;
+  try{ const r = await fetch('api/' + b.dataset.dl); saveFile(b.dataset.name, await r.text(), 'text/csv');
+    toast('Saved ' + b.dataset.name + ' to your Downloads.', false); }
+  catch(err){ toast("Couldn't make that file.", false); }
+});
+$('backupBtn').onclick = () => {
+  const d = new Date(), stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  saveFile('book-sorter-backup-' + stamp + '.json', BookStore.backupText(), 'application/json');
+  try{ localStorage.setItem('book-sorter-last-backup', String(Date.now())); }catch(err){}
+  $('backupNote').textContent = 'Backup saved to your Downloads folder.';
+};
+$('restoreBtn').onclick = () => { $('restoreFile').value = ''; $('restoreFile').click(); };
+$('restoreFile').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  try{
+    const txt = await f.text(), had = BookStore.count();
+    const n = await BookStore.restoreBackup(txt, had ? 'merge' : 'replace');
+    $('backupNote').textContent = 'Loaded ' + n + ' book' + (n === 1 ? '' : 's') + ' from the backup' + (had ? ' (added to the books already here).' : '.');
+    await refresh();
+  }catch(err){ $('backupNote').textContent = "That file isn't a Book Sorter backup."; }
+};
+const money = n => '$' + n.toFixed(2);
+function renderTrash(){
+  const box = $('trashBox'); if(!box) return;
+  const when = ms => { const d = new Date(ms); return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}); };
+  box.innerHTML = `<h3>Recently deleted</h3>` + (trash.length
+    ? `<p class="step">Deleted something by mistake? Click <b>Put it back</b>.</p><ul class="trash">` + trash.slice(0, 50).map(i => `
+      <li><div class="thumb">${okSrc(i.thumb) ? `<img src="${esc(i.thumb)}" alt="">` : 'No photo'}</div>
+        <div style="flex:1"><b>${esc(i.title || 'No title')}</b><br><span class="s">${i.isbn ? esc(i.isbn) + ' · ' : ''}${esc(PILES[i.pile] || '')}${i.price ? ' · ' + esc(i.price) : ''} · deleted ${when(i.deleted)}</span></div>
+        <button type="button" class="ghost putback" data-id="${esc(i.id)}">Put it back</button></li>`).join('') + `</ul>`
+    : `<p class="step">Nothing deleted yet. Books you delete are kept here so you can put them back.</p>`);
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.putback'); if(!b) return;
+  b.disabled = true;
+  try{ await restore(b.dataset.id); toast('Book is back in the list.', false); }catch(err){ b.disabled = false; toast("Couldn't put it back.", false); }
+});
+const BOXL = {S:'sell', L:'lot', D:'donate'};
+function boxKey(b){ const m = /^([SLD])(\d+)$/.exec(b || ''); return m ? 'SLD'.indexOf(m[1]) * 100000 + +m[2] : 9e9; }
+function boxBooks(b){ return items.filter(i => i.box === b).sort((x, y) => (x.added||0) - (y.added||0)); }
+function boxTotal(list){ return list.reduce((t, i) => t + priceNum(i.price), 0); }
+function renderBoxes(){
+  if(!curBoxes.sell) return;
+  $('boxBar').innerHTML = Object.keys(PILES).map(p => {
+    const b = curBoxes[p], list = boxBooks(b), next = b[0] + (+b.slice(1) + 1);
+    return `<div class="boxcard"><div class="bp">${PILES[p]} books go in</div><div class="bn">${esc(b)}</div>
+      <div class="bp">${list.length} book${list.length === 1 ? '' : 's'} in it${p !== 'donate' && boxTotal(list) ? ' · ' + money(boxTotal(list)) : ''}</div>
+      <button type="button" class="ghost nextbox" data-pile="${p}" data-next="${esc(next)}">Box full → start ${esc(next)}</button></div>`;
+  }).join('');
+  const used = [...new Set(items.map(i => i.box).filter(Boolean))].sort((a, b) => boxKey(a) - boxKey(b));
+  $('boxList').innerHTML = `<h3>Boxes</h3><p class="step">Print a box's list and tape it to the box (pick your printer or Save as PDF). When a book sells, the eBay order shows its box number in the <b>Custom label</b>.</p>` +
+    (used.length ? `<table class="boxes"><tr><th>Box</th><th>Books</th><th>Total</th><th></th></tr>` + used.map(b => {
+      const list = boxBooks(b);
+      return `<tr><td><b>${esc(b)}</b>${Object.values(curBoxes).includes(b) ? ' <span class="step">(packing now)</span>' : ''}</td><td>${list.length}</td>
+        <td>${BOXL[b[0]] === 'donate' ? '—' : money(boxTotal(list))}</td>
+        <td style="text-align:right">${PC ? `<button type="button" class="ghost showbox" data-box="${esc(b)}">Show in table</button>` : ''}
+        <button type="button" class="printbox" data-box="${esc(b)}">Print list</button></td></tr>`;
+    }).join('') + `</table>` : '<p>No books in boxes yet.</p>');
+}
+function printBox(b){
+  const list = boxBooks(b), pile = PILES[BOXL[b[0]]], showPrice = BOXL[b[0]] !== 'donate';
+  const rows = list.map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.title || 'No title')}${i.set ? `<br><small>Set: ${esc(i.set)}</small>` : ''}</td>
+    <td>${esc(i.isbn || '')}</td><td>${CONDS[i.cond] || ''}</td>${showPrice ? `<td class="r">${priceNum(i.price) ? money(priceNum(i.price)) : ''}</td>` : ''}</tr>`).join('');
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Box ${esc(b)}</title><style>
+    body{font-family:Arial,Helvetica,sans-serif;margin:24px;color:#000}
+    .hd{display:flex;align-items:center;gap:24px;border-bottom:4px solid #000;padding-bottom:10px;margin-bottom:12px}
+    .bx{font-size:96px;font-weight:900;border:6px solid #000;border-radius:16px;padding:0 22px;line-height:1.15}
+    h1{margin:0;font-size:30px}p{margin:4px 0;font-size:18px}
+    table{width:100%;border-collapse:collapse;font-size:15px}th,td{border-bottom:1px solid #999;padding:6px 5px;text-align:left;vertical-align:top}
+    th{border-bottom:2px solid #000}td.r,th.r{text-align:right;white-space:nowrap}small{color:#444}
+    tfoot td{border-top:3px solid #000;border-bottom:none;font-weight:bold;font-size:18px}
+    @media print{body{margin:10mm}}</style></head><body>
+    <div class="hd"><div class="bx">${esc(b)}</div><div><h1>${esc(pile)} box ${esc(b)}</h1>
+    <p>${list.length} book${list.length === 1 ? '' : 's'}${showPrice ? ' · asking about ' + money(boxTotal(list)) : ''}</p>
+    <p>Printed ${new Date().toLocaleDateString()}</p></div></div>
+    <table><thead><tr><th>#</th><th>Title</th><th>ISBN</th><th>Condition</th>${showPrice ? '<th class="r">Price</th>' : ''}</tr></thead>
+    <tbody>${rows || '<tr><td colspan="5">This box is empty.</td></tr>'}</tbody>
+    ${showPrice ? `<tfoot><tr><td></td><td colspan="3">Total</td><td class="r">${money(boxTotal(list))}</td></tr></tfoot>` : ''}</table>
+    <script>window.onload=function(){window.print()}<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if(!w){ toast('Your browser blocked the print window. Allow pop-ups for this page and try again.', false); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+document.addEventListener('click', async e => {
+  const nb = e.target.closest('.nextbox');
+  if(nb){
+    if(!nb.classList.contains('sure')){ nb.classList.add('sure'); nb.textContent = 'Tap again to start ' + nb.dataset.next;
+      setTimeout(() => { if(nb.isConnected){ nb.classList.remove('sure'); nb.textContent = 'Box full → start ' + nb.dataset.next; } }, 4000); return; }
+    nb.disabled = true;
+    try{ curBoxes = await api('POST', 'boxes/' + nb.dataset.pile + '/next'); render();
+      toast('New ' + PILES[nb.dataset.pile] + ' books now go in box ' + curBoxes[nb.dataset.pile] + '.', false); }
+    catch(err){ nb.disabled = false; toast("Couldn't start the next box. Please try again.", false); }
+    return;
+  }
+  const pb = e.target.closest('.printbox'); if(pb){ printBox(pb.dataset.box); return; }
+  const sb = e.target.closest('.showbox');
+  if(sb){ $('deskSearch').value = sb.dataset.box; $('deskSort').value = 'box'; render(); $('desk').scrollIntoView({behavior:'smooth'}); }
+});
+function renderSums(){
+  const pileSum = k => { const b = items.filter(i => i.pile === k), priced = b.filter(i => priceNum(i.price) > 0);
+    return {n: b.length, priced: priced.length, sum: priced.reduce((t, i) => t + priceNum(i.price), 0)}; };
+  const s = pileSum('sell'), l = pileSum('lot');
+  if(!s.n && !l.n){ $('sumBox').innerHTML = ''; return; }
+  const missing = s.n - s.priced;
+  $('sumBox').innerHTML =
+    `<p class="big">Sell pile: about ${money(s.sum)}</p>
+     <p>${s.n} book${s.n === 1 ? '' : 's'} to sell${missing ? ` — ${missing} still need${missing === 1 ? 's' : ''} a price, so the total will go up` : ', all priced'}.</p>` +
+    (l.n ? `<p>Lot pile: ${l.n} book${l.n === 1 ? '' : 's'}${l.priced ? ` (${money(l.sum)} for the ${l.priced} with a price)` : ''}.</p>` : '') +
+    `<p class="step" style="margin-top:6px">This is your asking price before selling fees and shipping.</p>`;
+}
+/* ---------- computer editing table ---------- */
+let deskOpen = null, deskPicking = false, viewerId = null;
+/* full-size picture viewer (computer) - Open Library covers are shown in their large size */
+const bigSrc = s => String(s).replace(/(covers\.openlibrary\.org\/b\/(?:id|isbn)\/[^-]+)-M\.jpg/, '$1-L.jpg');
+function openViewer(id){
+  const it = items.find(x => x.id === id); if(!it || !okSrc(it.thumb)) return;
+  viewerId = id; $('viewerImg').src = bigSrc(it.thumb); $('viewer').classList.remove('hide'); $('viewerClose').focus();
+}
+function closeViewer(){ viewerId = null; $('viewer').classList.add('hide'); $('viewerImg').removeAttribute('src'); }
+$('viewerClose').onclick = closeViewer;
+$('viewer').addEventListener('click', e => { if(e.target.id === 'viewer') closeViewer(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && viewerId) closeViewer(); });
+$('viewerTurn').onclick = async () => {
+  const it = items.find(x => x.id === viewerId); if(!it) return;
+  try{ const t = await rotatePic(bigSrc(it.thumb)).catch(() => rotatePic(it.thumb)); await put({...it, thumb: t}); $('viewerImg').src = t; }
+  catch(e){ toast("Couldn't turn that picture.", false); }
+};
+function ebayTitle(t){
+  t = (t || '').trim().replace(/\s+—\s+/g, ' by ').replace(/\s+/g, ' ');
+  if(t.length > 80) t = t.slice(0, 79).replace(/\s+\S*$/, '');
+  return t || "Children's book";
+}
+function ebayDesc(i){
+  const lines = [ebayTitle(i.title)];
+  if(i.isbn) lines.push('ISBN: ' + i.isbn);
+  lines.push(i.cond ? `Condition: ${CONDS[i.cond]}. Please see the photos.` : 'Please see the photos for condition.');
+  return lines.join('\n');
+}
+function renderDesk(rows){
+  const q = $('deskSearch').value.trim().toLowerCase();
+  if(q) rows = rows.filter(i => (i.title||'').toLowerCase().includes(q) || (i.box||'').toLowerCase() === q || (i.set||'').toLowerCase().includes(q) || (i.isbn||'').includes(q.replace(/[^0-9x]/g,'')||'~'));
+  const s = $('deskSort').value;
+  rows = [...rows].sort(s === 'title' ? (a,b) => (a.title||'~').localeCompare(b.title||'~')
+    : s === 'box' ? (a,b) => boxKey(a.box) - boxKey(b.box) || (a.title||'').localeCompare(b.title||'')
+    : s === 'set' ? (a,b) => (a.set ? 0 : 1) - (b.set ? 0 : 1) || (a.set||'').localeCompare(b.set||'') || (a.title||'').localeCompare(b.title||'')
+    : s === 'pile' ? (a,b) => (a.pile||'').localeCompare(b.pile||'') || (b.added||0)-(a.added||0)
+    : s === 'price' ? (a,b) => priceNum(b.price) - priceNum(a.price)
+    : (a,b) => (b.added||0) - (a.added||0));
+  const names = [...new Set(items.map(i => (i.set || '').trim()).filter(Boolean))].sort();
+  $('setNames').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+  $('deskBody').innerHTML = rows.length ? rows.map(i => `
+    <tr data-id="${esc(i.id)}">
+      <td class="pic">${okSrc(i.thumb) ? `<button type="button" class="bigthumb" title="Click to see it bigger"><div class="thumb"><img src="${esc(i.thumb)}" alt="Cover — click to see it bigger"></div></button><button type="button" class="ghost rotthumb" title="Turn a quarter turn">↻ Turn</button>` : '<div class="thumb">No photo</div>'}</td>
+      <td class="t"><input data-f="title" value="${esc(i.title)}" placeholder="No title — click to type" aria-label="Title"></td>
+      <td class="n">${i.isbn ? `<a href="https://www.ebay.com/sch/i.html?_nkw=${esc(i.isbn)}&LH_Sold=1&LH_Complete=1" target="_blank" rel="noopener" title="eBay sold prices">${esc(i.isbn)}</a>` : 'No number'}</td>
+      <td class="bx"><input data-f="box" value="${esc(i.box || '')}" maxlength="5" aria-label="Box"></td>
+      <td class="pl"><select data-f="pile" aria-label="Pile">${Object.keys(PILES).map(k => `<option value="${k}"${k === i.pile ? ' selected' : ''}>${PILES[k]}</option>`).join('')}</select></td>
+      <td class="st"><input data-f="set" list="setNames" value="${esc(i.set || '')}" placeholder="—" aria-label="Set name"></td>
+      <td class="pl"><select data-f="cond" aria-label="Condition"><option value="">—</option>${Object.keys(CONDS).map(k => `<option value="${k}"${k === i.cond ? ' selected' : ''}>${CONDS[k]}</option>`).join('')}</select></td>
+      <td class="p"><input data-f="price" value="${esc(i.price)}" placeholder="$" aria-label="Price"></td>
+      <td class="d">${i.added ? new Date(i.added).toLocaleDateString() : ''}</td>
+      <td><button type="button" class="pb ghost" aria-expanded="${deskOpen === i.id}">Prices</button></td>
+      <td><button type="button" class="rm">Delete</button></td>
+    </tr>${deskOpen === i.id ? `<tr class="pr"><td colspan="11">
+      <div class="copyrow"><button type="button" class="ghost fc" style="flex:0 1 260px">Find the cover</button>
+        <button type="button" class="ghost cpt" style="flex:0 1 260px">Copy eBay title</button>
+        <button type="button" class="ghost cpd" style="flex:0 1 300px">Copy eBay description</button></div>
+      <div class="cpick" id="dpick"></div>
+      ${i.set ? `<p class="prt">Whole set: ${esc(i.set)} (${items.filter(x => (x.set||'').toLowerCase() === i.set.toLowerCase()).length} books)</p><div class="pgrid"><a class="btn" style="background:var(--blue);color:#fff" target="_blank" rel="noopener" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(i.set + ' lot')}&_sacat=267&LH_Sold=1&LH_Complete=1">eBay — sold sets</a></div>` : ''}
+      ${i.isbn ? `<p class="prt">By book number (${esc(i.isbn)})</p>${priceButtons(i.isbn, '', 'num')}` : ''}
+      ${cleanTitle(i.title) ? `<p class="prt">By title: ${esc(cleanTitle(i.title))}</p>${priceButtons('', i.title, 'title')}` : '<p class="step">Type a title in this row to also search by title.</p>'}
+    </td></tr>` : ''}`).join('') : `<tr><td colspan="11" class="empty">${q ? 'No books match that search.' : 'No books here yet.'}</td></tr>`;
+}
+$('deskSearch').addEventListener('input', render);
+$('deskSort').addEventListener('change', render);
+$('deskBody').addEventListener('change', async e => {
+  const f = e.target.dataset.f; if(!f) return;
+  const row = e.target.closest('tr'), it = items.find(x => x.id === row.dataset.id);
+  if(!it) return;
+  const val = f === 'title' ? e.target.value.trim().slice(0,200) : f === 'set' ? e.target.value.trim().replace(/\s+/g,' ').slice(0,60) : f === 'box' ? e.target.value.trim().toUpperCase() : f === 'price' ? e.target.value.trim().slice(0,20) : e.target.value;
+  if(it[f] === val) return;
+  try{ await put({...it, [f]: val}); const c = $('deskBody').querySelector(`tr[data-id="${CSS.escape(it.id)}"] [data-f="${f}"]`);
+    if(c){ c.classList.add('saved'); setTimeout(() => c.classList.remove('saved'), 1200); } }
+  catch(err){ toast("Couldn't save that change. Please try again.", false); render(); }
+});
+$('deskBody').addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); });
+$('deskBody').addEventListener('click', async e => {
+  const bt = e.target.closest('.bigthumb');
+  if(bt){ openViewer(bt.closest('tr').dataset.id); return; }
+  const rt = e.target.closest('.rotthumb');
+  if(rt){
+    const it = items.find(x => x.id === rt.closest('tr').dataset.id); if(!it) return;
+    rt.classList.add('busy');
+    try{ await put({...it, thumb: await rotatePic(it.thumb)}); }
+    catch(err){ toast("Couldn't turn that picture.", false); rt.classList.remove('busy'); }
+    return;
+  }
+  const cp = e.target.closest('.cpt, .cpd');
+  if(cp){
+    const it = items.find(x => x.id === deskOpen); if(!it) return;
+    const text = cp.classList.contains('cpt') ? ebayTitle(it.title) : ebayDesc(it);
+    try{ await navigator.clipboard.writeText(text); }
+    catch(err){ const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    toast(cp.classList.contains('cpt') ? 'Title copied. Paste it into eBay with Ctrl+V.' : 'Description copied. Paste it into eBay with Ctrl+V.', false);
+    return;
+  }
+  const fc = e.target.closest('.fc');
+  if(fc){
+    const id = deskOpen, it = items.find(x => x.id === id); if(!it) return;
+    deskPicking = true;
+    coverPicker($('dpick'), it.title, async c => {
+      deskPicking = false;
+      if(c){ try{ await put({...items.find(x => x.id === id), thumb: c.cover}); toast('Cover saved.', false); }catch(err){ toast("Couldn't save the cover.", false); } }
+    });
+    return;
+  }
+  const pb = e.target.closest('.pb');
+  if(pb){ const id = pb.closest('tr').dataset.id; deskOpen = deskOpen === id ? null : id; render(); return; }
+  const b = e.target.closest('.rm'); if(!b) return;
+  if(!b.classList.contains('sure')){ b.classList.add('sure'); b.textContent = 'Click again to delete';
+    setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Delete'; }, 4000); return; }
+  const id = b.closest('tr').dataset.id;
+  try{ await remove(id); lastSaved = null; lastDeleted = id; toast('Deleted.', true); }catch(err){ toast("Couldn't delete it.", false); }
+});
+
+/* ---------- start up: load, then check for the other phone's changes every 10 s ---------- */
+render(); refresh();
+setInterval(() => { if(document.visibilityState === 'visible') refresh(); }, 10000);
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') refresh(); });
+}
+</script>
+</body>
+</html>

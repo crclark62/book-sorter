@@ -1,0 +1,16 @@
+{
+  "name": "Book Sorter",
+  "short_name": "Book Sorter",
+  "description": "Scan children's books, sort them into piles and boxes, and get them ready to sell.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1f4fd1",
+  "theme_color": "#1f4fd1",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
