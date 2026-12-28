@@ -534,6 +534,37 @@ route(/^\/me$/, async () => {
 });
 
 // ---------- admin ----------
+const SITE_LINK = 'https://crclark62.github.io/book-sorter/market/';
+function inviteMail(code, note){
+  const first = (note || '').trim().split(/\s+/)[0] || 'there';
+  const subject = "You're invited: Clean Hand-Downs beta (buy & sell clean kids' stuff)";
+  const body = `Hi ${first},
+
+I'm testing a new website and app called Clean Hand-Downs, and I'd love for you to be one of a small group of beta testers.
+
+It's a place to buy and sell used kids' things (books, toys, clothes, baby gear, household items, and even parts or incomplete sets) with one big difference: sellers say how and when each item was cleaned, and buyers rate every sale on whether it arrived clean and was honestly described. Sellers with great ratings earn a "Clean & Honest" badge.
+
+How it works during the beta:
+- It's invite-only, so you'll only be buying from and selling to other testers.
+- You pay the seller directly (PayPal, Venmo, or cash at pickup). No money goes through the site.
+- Pick up locally or have it shipped. The seller chooses which they offer.
+- Tap "Suggest a change" on any page to tell me what to fix or add. Every idea gets read.
+
+To join:
+1. Go to ${SITE_LINK}
+2. Under "Join with an invite code," enter your code: ${code}
+3. Fill in your first name, town, email, and a password.
+4. Open the confirmation email and tap the link.
+
+Your code works once, so please don't share it. If someone else wants in, tell me and I'll send them their own.
+
+A few safety rules: only list things that are clean, complete, and not recalled; never sell broken or incomplete baby gear; meet somewhere public for pickups; and never send card or bank numbers in messages.
+
+Thanks for helping me test it!
+
+${me.profile.name}`;
+  return {subject, body, href: 'mailto:?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body)};
+}
 route(/^\/admin$/, async () => {
   if(!me.profile.is_admin){ location.hash = '#/'; return; }
   const [{data: inv}, {data: reps}, {data: ideas}, {data: people}] = await Promise.all([
@@ -546,10 +577,12 @@ route(/^\/admin$/, async () => {
   <div class="box"><h3 style="margin-top:0">Invite a tester</h3>
     <div class="row"><div><label for="invNote">Who is it for?</label><input id="invNote" class="field" maxlength="60" placeholder="Like Haley"></div><div style="flex:0 0 auto"><button id="invMake">Make invite code</button></div></div>
     <div class="msg" id="invMsg" role="status"></div>
-    <p class="sub">Send them the code and this link: ${esc(location.origin + location.pathname)}</p>
+    <p class="sub">After you make a code, tap <b>Email it</b> to open your email app with the invite already written, or <b>Copy</b> to paste it into a text or Facebook message.</p>
     <ul class="list">${(inv||[]).map(i => `<li><div class="grow"><b style="letter-spacing:.08em">${esc(i.code)}</b> <span class="sub">${esc(i.note)}</span></div>
       <span class="sub">${i.used_by ? 'Used by ' + esc(names[i.used_by] || 'someone') + ' ' + esc(day(i.used_at)) : 'Not used yet'}</span>
-      ${i.used_by ? '' : `<button class="ghost small delInv" data-c="${esc(i.code)}">Cancel</button>`}</li>`).join('')}</ul></div>
+      ${i.used_by ? '' : `<a class="btn small" style="min-height:40px;padding:6px 12px;font-size:16px" href="${esc(inviteMail(i.code, i.note).href)}">Email it</a>
+        <button class="ghost small copyInv" data-c="${esc(i.code)}" data-n="${esc(i.note)}">Copy</button>
+        <button class="ghost small delInv" data-c="${esc(i.code)}">Cancel</button>`}</li>`).join('')}</ul></div>
   <div class="box"><h3 style="margin-top:0">Safety reports (${reps?.length || 0} open)</h3>
     ${reps?.length ? `<ul class="list">${reps.map(r => `<li><div class="grow"><b>${esc(REPORT[r.reason])}</b>: ${r.listing ? `<a href="#/item/${esc(r.listing.id)}">${esc(r.listing.title)}</a>` : 'item gone'}
       <div class="sub">from ${esc(r.who?.name)} · ${esc(day(r.created_at))}</div>${r.note ? `<div>${esc(r.note)}</div>` : ''}</div>
@@ -564,8 +597,21 @@ route(/^\/admin$/, async () => {
       ${p.id === me.id ? '' : `<button class="${p.banned ? 'ghost' : 'bad'} small ban" data-u="${esc(p.id)}" data-b="${p.banned ? 0 : 1}">${p.banned ? 'Let back in' : 'Remove from beta'}</button>`}</li>`).join('')}</ul></div>`;
   $('invMake').onclick = async () => {
     const {data, error} = await sb.from('invites').insert({note: $('invNote').value.trim(), made_by: me.id}).select('code').single();
-    if(error) return say('invMsg', nice(error)); go();
+    if(error) return say('invMsg', nice(error));
+    sessionStorage.setItem('chd-new-invite', data.code); go();
   };
+  const fresh = sessionStorage.getItem('chd-new-invite');
+  if(fresh){
+    sessionStorage.removeItem('chd-new-invite');
+    const i = (inv||[]).find(x => x.code === fresh);
+    say('invMsg', `New code ${fresh}${i && i.note ? ' for ' + i.note : ''} is ready. Tap Email it below to send it.`, true);
+  }
+  document.querySelectorAll('.copyInv').forEach(b => b.onclick = async () => {
+    const m = inviteMail(b.dataset.c, b.dataset.n);
+    try { await navigator.clipboard.writeText(m.body); b.textContent = 'Copied'; }
+    catch(e){ prompt('Copy this invite:', m.body); }
+    setTimeout(() => b.textContent = 'Copy', 1500);
+  });
   document.querySelectorAll('.delInv').forEach(b => b.onclick = async () => { await sb.from('invites').delete().eq('code', b.dataset.c).is('used_by', null); go(); });
   document.querySelectorAll('.resolve').forEach(b => b.onclick = async () => { await sb.from('reports').update({resolved: true}).eq('id', b.dataset.r); go(); });
   document.querySelectorAll('.takeDown').forEach(b => b.onclick = async () => {
